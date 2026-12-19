@@ -1,0 +1,92 @@
+#!/bin/bash
+
+[ $# -eq 0 ] && exit 0
+
+MENU_WIDTH=800
+MENU_HEIGHT=560
+
+preset=$(zenity --list --title="PDF Sıkıştır" \
+    --text="Sıkıştırma profilini seçin (çift tıkla):" \
+    --column="Profil" --column="Açıklama" --print-column=1 \
+    --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
+    "ebook" "Dengeli (150 dpi — Önerilen)" \
+    "screen" "Küçük Boyut (72 dpi — Ekran / E-posta)" \
+    "printer" "Yüksek Kalite (300 dpi — Baskı)" \
+    "prepress" "Maksimum Kalite (300 dpi — Renk korumalı)")
+[ -z "$preset" ] && exit 0
+
+unique_path() {
+    local base="$1" ext="$2" candidate="${1}.${2}" i=1
+    while [[ -e "$candidate" ]]; do
+        candidate="${base}_(${i}).${ext}"
+        ((i++))
+    done
+    printf '%s' "$candidate"
+}
+
+kill_tree() {
+    local pid="$1" child
+    for child in $(pgrep -P "$pid" 2>/dev/null); do
+        kill_tree "$child"
+    done
+    kill -TERM "$pid" 2>/dev/null
+    sleep 0.1
+    kill -KILL "$pid" 2>/dev/null
+}
+
+ok=0 fail=0 skip=0
+last_info=""
+for input in "$@"; do
+    [[ -f "$input" ]] || { ((skip++)); continue; }
+    mimetype=$(file -b --mime-type "$input")
+    if [[ "$mimetype" != "application/pdf" ]]; then
+        ((skip++))
+        continue
+    fi
+
+    filename=$(basename "$input")
+    name="${filename%.*}"
+    dir=$(dirname "$input")
+    output=$(unique_path "${dir}/${name}_sikistirilmis" "pdf")
+
+    gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 \
+        -dPDFSETTINGS="/${preset}" \
+        -dNOPAUSE -dQUIET -dBATCH \
+        -sOutputFile="$output" "$input" &>/dev/null &
+    gs_pid=$!
+
+    (
+        while kill -0 "$gs_pid" 2>/dev/null; do
+            echo "# Sıkıştırılıyor: $filename"
+            sleep 0.5
+        done
+    ) | zenity --progress --title="PDF Sıkıştır" \
+        --text="Sıkıştırılıyor: $filename" --pulsate --auto-close --width="$MENU_WIDTH"
+
+    if [[ $? -ne 0 ]]; then
+        kill_tree "$gs_pid"
+        wait "$gs_pid" 2>/dev/null
+        rm -f "$output"
+        notify-send "PDF Sıkıştır" "İptal edildi."
+        exit 0
+    fi
+
+    wait "$gs_pid"
+    if [[ $? -eq 0 && -f "$output" ]]; then
+        ((ok++))
+        before_mb=$(awk "BEGIN {printf \"%.1f\", $(stat -c%s "$input") / 1048576}")
+        after_mb=$(awk "BEGIN {printf \"%.1f\", $(stat -c%s "$output") / 1048576}")
+        last_info="$(basename "$output") (${before_mb} MB → ${after_mb} MB)"
+    else
+        rm -f "$output"
+        ((fail++))
+    fi
+done
+
+if [[ $ok -eq 1 && $fail -eq 0 && $skip -eq 0 ]]; then
+    notify-send "PDF Sıkıştır" "✔ ${last_info}"
+elif [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
+    notify-send "PDF Sıkıştır" "✔ ${ok} PDF sıkıştırıldı (${preset})"
+else
+    notify-send "PDF Sıkıştır" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+fi

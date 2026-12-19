@@ -1,0 +1,963 @@
+#!/bin/bash
+
+[ $# -eq 0 ] && exit 0
+
+MENU_WIDTH=800
+MENU_HEIGHT=520
+
+if command -v magick &>/dev/null; then
+    IM_CMD="magick"
+else
+    IM_CMD="convert"
+fi
+
+unique_path() {
+    local base="$1" ext="$2" candidate="${1}.${2}" i=1
+    while [[ -e "$candidate" ]]; do
+        candidate="${base}_(${i}).${ext}"
+        ((i++))
+    done
+    printf '%s' "$candidate"
+}
+
+show_order_dialog() {
+    local default_name="$1"
+    shift
+    python3 - "$MENU_WIDTH" "$MENU_HEIGHT" "$default_name" "$@" <<'PYEOF'
+import os
+import re
+import sys
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+
+win_w = int(sys.argv[1])
+win_h = int(sys.argv[2])
+default_name = sys.argv[3]
+paths = sys.argv[4:]
+
+def file_kind_label(path):
+    base = os.path.basename(path)
+    if "." in base:
+        return base.rsplit(".", 1)[-1].upper()[:8]
+    return "DOSYA"
+
+all_pdfs = all(file_kind_label(p) == "PDF" for p in paths)
+win_title = "PDF Birleştir — Sıralama" if all_pdfs else "PDF Yap — Sıralama"
+btn_label = "PDF Birleştir" if all_pdfs else "PDF Oluştur"
+
+class OrderWindow(Gtk.Window):
+    def __init__(self):
+        super().__init__(title=win_title)
+        self.set_default_size(win_w, win_h)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_border_width(18)
+        self.result = None
+        self.out_name = default_name
+
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.add(vbox)
+
+        lbl = Gtk.Label()
+        lbl.set_markup(
+            "<b>Dosya sırasını ayarlayın</b> (sürükle-bırak yapabilir veya butonları kullanabilirsiniz):"
+        )
+        lbl.set_halign(Gtk.Align.START)
+        vbox.pack_start(lbl, False, False, 0)
+
+        hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        vbox.pack_start(hbox, True, True, 0)
+
+        self.store = Gtk.ListStore(int, str, str, str)
+        for i, p in enumerate(paths, start=1):
+            self.store.append([i, file_kind_label(p), os.path.basename(p), p])
+
+        self.tree = Gtk.TreeView(model=self.store)
+        self.tree.set_reorderable(True)
+        self.tree.set_headers_visible(True)
+
+        col_num = Gtk.TreeViewColumn("#", Gtk.CellRendererText(), text=0)
+        col_num.set_fixed_width(45)
+        self.tree.append_column(col_num)
+
+        col_kind = Gtk.TreeViewColumn("Tür", Gtk.CellRendererText(), text=1)
+        col_kind.set_fixed_width(72)
+        self.tree.append_column(col_kind)
+
+        col_name = Gtk.TreeViewColumn("Dosya Adı", Gtk.CellRendererText(), text=2)
+        col_name.set_expand(True)
+        self.tree.append_column(col_name)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroll.add(self.tree)
+        hbox.pack_start(scroll, True, True, 0)
+
+        ctrl_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        up_btn = Gtk.Button(label="▲ Yukarı")
+        down_btn = Gtk.Button(label="▼ Aşağı")
+        del_btn = Gtk.Button(label="✕ Çıkar")
+        ctrl_box.pack_start(up_btn, False, False, 0)
+        ctrl_box.pack_start(down_btn, False, False, 0)
+        ctrl_box.pack_start(del_btn, False, False, 12)
+        hbox.pack_start(ctrl_box, False, False, 0)
+
+        name_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        name_lbl = Gtk.Label(label="Çıktı dosya adı:")
+        self.name_entry = Gtk.Entry()
+        self.name_entry.set_text(default_name)
+        self.name_entry.set_activates_default(True)
+        ext_lbl = Gtk.Label(label=".pdf")
+        name_box.pack_start(name_lbl, False, False, 0)
+        name_box.pack_start(self.name_entry, True, True, 0)
+        name_box.pack_start(ext_lbl, False, False, 0)
+        vbox.pack_start(name_box, False, False, 0)
+
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        btn_box.set_halign(Gtk.Align.END)
+        cancel_btn = Gtk.Button(label="İptal")
+        ok_btn = Gtk.Button(label=btn_label)
+        ok_btn.get_style_context().add_class("suggested-action")
+        ok_btn.set_can_default(True)
+        btn_box.pack_start(cancel_btn, False, False, 0)
+        btn_box.pack_start(ok_btn, False, False, 0)
+        vbox.pack_end(btn_box, False, False, 0)
+        ok_btn.grab_default()
+
+        up_btn.connect("clicked", lambda *_: self.move_selected(-1))
+        down_btn.connect("clicked", lambda *_: self.move_selected(1))
+        del_btn.connect("clicked", self.remove_selected)
+        self.store.connect("row-inserted", lambda *_: self.renumber())
+        self.store.connect("row-deleted", lambda *_: self.renumber())
+        cancel_btn.connect("clicked", lambda *_: self.close())
+        ok_btn.connect("clicked", self.on_ok)
+        self.connect("destroy", Gtk.main_quit)
+
+    def renumber(self):
+        for idx, row in enumerate(self.store, start=1):
+            row[0] = idx
+
+    def move_selected(self, direction):
+        sel = self.tree.get_selection()
+        model, it = sel.get_selected()
+        if it is None:
+            return
+        idx = model.get_path(it).get_indices()[0]
+        target = idx + direction
+        if 0 <= target < len(model):
+            target_it = model.get_iter((target,))
+            if direction < 0:
+                model.move_before(it, target_it)
+            else:
+                model.move_after(it, target_it)
+            self.renumber()
+
+    def remove_selected(self, *_):
+        sel = self.tree.get_selection()
+        model, it = sel.get_selected()
+        if it is not None and len(model) > 1:
+            model.remove(it)
+            self.renumber()
+
+    def on_ok(self, *_):
+        raw_name = self.name_entry.get_text().strip()
+        raw_name = re.sub(r"\.pdf$", "", raw_name, flags=re.I)
+        raw_name = re.sub(r"[/\\]+", "_", raw_name).strip(" .")
+        self.out_name = raw_name or default_name
+        self.result = [row[3] for row in self.store]
+        self.close()
+
+win = OrderWindow()
+win.show_all()
+Gtk.main()
+if win.result:
+    print(win.out_name)
+    for p in win.result:
+        print(p)
+PYEOF
+}
+
+file_ext() {
+    local name
+    name=$(basename "$1")
+    if [[ "$name" == *.* ]]; then
+        printf '%s' "${name##*.}" | tr '[:upper:]' '[:lower:]'
+    fi
+}
+
+is_pdf_file() {
+    local mime="$1" ext="$2"
+    [[ "$mime" == "application/pdf" || "$ext" == "pdf" ]]
+}
+
+is_doc_html_convertible() {
+    local mime="$1" ext="$2"
+    case "$ext" in
+        docx|docm|dotx|odt|ott|xlsx|xlsm|xltx|ods|ots|pptx|pptm|potx|ppsx|odp|otp|csv|tsv|rtf|md|markdown|epub)
+            return 0
+            ;;
+    esac
+    case "$mime" in
+        application/vnd.openxmlformats-officedocument.*|\
+        application/vnd.oasis.opendocument.text*|\
+        application/vnd.oasis.opendocument.spreadsheet*|\
+        application/vnd.oasis.opendocument.presentation*|\
+        text/csv|text/tab-separated-values|\
+        application/rtf|text/rtf|\
+        application/epub+zip)
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+is_legacy_office_file() {
+    local mime="$1" ext="$2"
+    case "$ext" in
+        doc|dot|xls|xlt|ppt|pot|pps)
+            return 0
+            ;;
+    esac
+    case "$mime" in
+        application/msword|application/vnd.ms-excel|application/vnd.ms-powerpoint)
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+is_html_file() {
+    local mime="$1" ext="$2"
+    [[ "$mime" == "text/html" || "$mime" == "application/xhtml+xml" || "$ext" == "html" || "$ext" == "htm" || "$ext" == "xhtml" ]]
+}
+
+is_ps_file() {
+    local mime="$1" ext="$2"
+    [[ "$mime" == "application/postscript" || "$mime" == "image/x-eps" || "$ext" == "ps" || "$ext" == "eps" || "$ext" == "epsi" ]]
+}
+
+is_image_file() {
+    local mime="$1" ext="$2"
+    [[ "$mime" == image/* ]] && return 0
+    case "$ext" in
+        png|jpg|jpeg|webp|gif|bmp|tif|tiff|svg|heic|heif|avif|ico|jp2|ppm|pgm|pbm|tga|psd|xcf) return 0 ;;
+    esac
+    return 1
+}
+
+is_text_file() {
+    local mime="$1" ext="$2"
+    [[ "$mime" == text/* ]] && return 0
+    case "$mime" in
+        application/json|application/xml|application/javascript|\
+        application/x-yaml|application/yaml|\
+        application/x-sh|application/x-shellscript|\
+        application/x-python|application/toml|application/sql|\
+        application/x-httpd-php|application/x-perl|application/x-ruby|\
+        application/x-tex|application/x-latex|message/rfc822)
+            return 0
+            ;;
+    esac
+    case "$ext" in
+        txt|log|json|xml|yaml|yml|toml|ini|conf|cfg|\
+        sh|bash|zsh|py|js|ts|jsx|tsx|mjs|cjs|css|scss|less|sql|\
+        c|h|cpp|hpp|cc|java|go|rs|php|rb|pl|lua|r|swift|kt|scala|\
+        tex|rst|srt|vtt|env|eml)
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+is_supported_file() {
+    local mime="$1" ext="$2"
+    is_pdf_file "$mime" "$ext" \
+        || is_doc_html_convertible "$mime" "$ext" \
+        || is_legacy_office_file "$mime" "$ext" \
+        || is_html_file "$mime" "$ext" \
+        || is_ps_file "$mime" "$ext" \
+        || is_image_file "$mime" "$ext" \
+        || is_text_file "$mime" "$ext"
+}
+
+doc_to_html() {
+    local src="$1" ext="$2" out_html="$3"
+    python3 - "$src" "$ext" "$out_html" <<'PYEOF'
+import base64
+import csv
+import html
+import mimetypes
+import os
+import posixpath
+import re
+import sys
+import zipfile
+import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
+
+src_path = sys.argv[1]
+ext = sys.argv[2].lower()
+out_html = sys.argv[3]
+
+CSS = """
+@page { size: A4; margin: 1.5cm; }
+body { font-family: "DejaVu Sans", sans-serif; font-size: 10.5pt; line-height: 1.4; color: #111; }
+h1, h2, h3, h4 { margin: 0.7em 0 0.3em; page-break-after: avoid; }
+h1 { font-size: 18pt; }
+h2 { font-size: 14pt; }
+h3 { font-size: 12pt; }
+p { margin: 0 0 0.45em; }
+img { max-width: 100%; height: auto; display: block; margin: 0.5em auto; }
+table { border-collapse: collapse; width: 100%; margin: 0.6em 0; font-size: 9pt; }
+th, td { border: 1px solid #888; padding: 4px 6px; text-align: left; vertical-align: top; word-wrap: break-word; }
+th { background: #f0f0f0; font-weight: bold; }
+pre, code { font-family: "DejaVu Sans Mono", monospace; font-size: 9pt; }
+pre { background: #f6f6f6; padding: 8px; white-space: pre-wrap; border: 1px solid #ddd; }
+.slide { page-break-after: always; padding: 1em; border: 1px solid #ddd; margin-bottom: 1em; }
+.slide:last-child { page-break-after: auto; }
+.sheet-title { margin-top: 1em; border-bottom: 1px solid #ccc; padding-bottom: 2px; }
+.page-break { page-break-before: always; }
+"""
+
+def wrap_html(body, title=""):
+    t = html.escape(title)
+    return f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>{t}</title><style>{CSS}</style></head><body>{body}</body></html>"
+
+def local_tag(tag):
+    return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+def attr_any(elem, name):
+    for k, v in elem.attrib.items():
+        if k == name or k.endswith("}" + name):
+            return v
+    return None
+
+def data_uri(data, filename):
+    mime, _ = mimetypes.guess_type(filename)
+    if not mime:
+        mime = "application/octet-stream"
+    b64 = base64.b64encode(data).decode("ascii")
+    return f"data:{mime};base64,{b64}"
+
+def read_text_auto(path):
+    for enc in ("utf-8-sig", "utf-8", "cp1254", "latin-1"):
+        try:
+            with open(path, "r", encoding=enc) as f:
+                return f.read()
+        except UnicodeDecodeError:
+            continue
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+def convert_docx(path):
+    parts = []
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        rels = {}
+        if "word/_rels/document.xml.rels" in names:
+            rel_root = ET.fromstring(z.read("word/_rels/document.xml.rels"))
+            for rel in rel_root:
+                rid = rel.attrib.get("Id")
+                target = rel.attrib.get("Target", "")
+                if rid and target:
+                    if not target.startswith("/"):
+                        target = posixpath.normpath(posixpath.join("word", target))
+                    else:
+                        target = target.lstrip("/")
+                    rels[rid] = target
+
+        doc_xml = z.read("word/document.xml")
+        root = ET.fromstring(doc_xml)
+
+        def render_run(r_el):
+            out = []
+            bold = italic = underline = False
+            rpr = None
+            for child in r_el:
+                if local_tag(child.tag) == "rPr":
+                    rpr = child
+                    break
+            if rpr is not None:
+                for pr in rpr:
+                    lt = local_tag(pr.tag)
+                    val = attr_any(pr, "val")
+                    if lt == "b" and val != "0" and val != "false":
+                        bold = True
+                    elif lt == "i" and val != "0" and val != "false":
+                        italic = True
+                    elif lt == "u" and val != "none":
+                        underline = True
+            for child in r_el:
+                lt = local_tag(child.tag)
+                if lt == "t" and child.text:
+                    txt = html.escape(child.text)
+                    if bold:
+                        txt = f"<b>{txt}</b>"
+                    if italic:
+                        txt = f"<i>{txt}</i>"
+                    if underline:
+                        txt = f"<u>{txt}</u>"
+                    out.append(txt)
+                elif lt == "tab":
+                    out.append("&emsp;")
+                elif lt == "br":
+                    if attr_any(child, "type") == "page":
+                        out.append("<div class='page-break'></div>")
+                    else:
+                        out.append("<br>")
+                elif lt in ("drawing", "pict"):
+                    for sub in child.iter():
+                        if local_tag(sub.tag) in ("blip", "imagedata"):
+                            rid = attr_any(sub, "embed") or attr_any(sub, "id")
+                            target = rels.get(rid)
+                            if target and target in names:
+                                uri = data_uri(z.read(target), target)
+                                out.append(f"<img src='{uri}' alt=''>")
+            return "".join(out)
+
+        def render_paragraph(p_el):
+            tag = "p"
+            for child in p_el:
+                if local_tag(child.tag) == "pPr":
+                    for pr in child:
+                        if local_tag(pr.tag) == "pStyle":
+                            val = (attr_any(pr, "val") or "").lower()
+                            if val.startswith("heading1") or val == "title":
+                                tag = "h1"
+                            elif val.startswith("heading2") or val == "subtitle":
+                                tag = "h2"
+                            elif val.startswith("heading3"):
+                                tag = "h3"
+                            elif val.startswith("heading4"):
+                                tag = "h4"
+                    break
+            inner = []
+            for child in p_el:
+                lt = local_tag(child.tag)
+                if lt == "r":
+                    inner.append(render_run(child))
+                elif lt == "hyperlink":
+                    inner.extend(render_run(r) for r in child if local_tag(r.tag) == "r")
+            content = "".join(inner)
+            if not content:
+                return "<p>&nbsp;</p>"
+            return f"<{tag}>{content}</{tag}>"
+
+        def render_table(tbl_el):
+            rows_html = []
+            for r_idx, tr in enumerate(c for c in tbl_el if local_tag(c.tag) == "tr"):
+                cells_html = []
+                cell_tag = "th" if r_idx == 0 else "td"
+                for tc in (c for c in tr if local_tag(c.tag) == "tc"):
+                    cell_parts = [render_paragraph(p) for p in tc if local_tag(p.tag) == "p"]
+                    cells_html.append(f"<{cell_tag}>{''.join(cell_parts)}</{cell_tag}>")
+                rows_html.append(f"<tr>{''.join(cells_html)}</tr>")
+            return f"<table>{''.join(rows_html)}</table>"
+
+        body = next((c for c in root if local_tag(c.tag) == "body"), root)
+        for child in body:
+            lt = local_tag(child.tag)
+            if lt == "p":
+                parts.append(render_paragraph(child))
+            elif lt == "tbl":
+                parts.append(render_table(child))
+    return wrap_html("\n".join(parts), os.path.basename(path))
+
+def convert_odf_text(path):
+    parts = []
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        root = ET.fromstring(z.read("content.xml"))
+
+        def render_text_content(el):
+            buf = []
+            if el.text:
+                buf.append(html.escape(el.text))
+            for ch in el:
+                lt = local_tag(ch.tag)
+                if lt == "line-break":
+                    buf.append("<br>")
+                elif lt == "tab":
+                    buf.append("&emsp;")
+                elif lt == "s":
+                    cnt = int(attr_any(ch, "c") or "1")
+                    buf.append("&nbsp;" * max(1, cnt))
+                elif lt == "image":
+                    href = attr_any(ch, "href")
+                    if href and href in names:
+                        uri = data_uri(z.read(href), href)
+                        buf.append(f"<img src='{uri}' alt=''>")
+                else:
+                    buf.append(render_text_content(ch))
+                if ch.tail:
+                    buf.append(html.escape(ch.tail))
+            return "".join(buf)
+
+        def walk(el):
+            lt = local_tag(el.tag)
+            if lt == "h":
+                lvl = attr_any(el, "outline-level") or "1"
+                tag = f"h{min(max(int(lvl) if lvl.isdigit() else 1, 1), 4)}"
+                parts.append(f"<{tag}>{render_text_content(el)}</{tag}>")
+            elif lt == "p":
+                parts.append(f"<p>{render_text_content(el) or '&nbsp;'}</p>")
+            elif lt == "list":
+                items = []
+                for li in el:
+                    if local_tag(li.tag) == "list-item":
+                        txt = " ".join(render_text_content(p) for p in li if local_tag(p.tag) in ("p", "h"))
+                        items.append(f"<li>{txt}</li>")
+                parts.append(f"<ul>{''.join(items)}</ul>")
+            elif lt == "table":
+                rows_html = []
+                for tr in (c for c in el if local_tag(c.tag) == "table-row"):
+                    cells = []
+                    for tc in (c for c in tr if local_tag(c.tag) == "table-cell"):
+                        txt = "<br>".join(render_text_content(p) for p in tc if local_tag(p.tag) in ("p", "h"))
+                        cells.append(f"<td>{txt}</td>")
+                    if cells:
+                        rows_html.append(f"<tr>{''.join(cells)}</tr>")
+                parts.append(f"<table>{''.join(rows_html)}</table>")
+            elif lt == "frame":
+                for img in el:
+                    if local_tag(img.tag) == "image":
+                        href = attr_any(img, "href")
+                        if href and href in names:
+                            parts.append(f"<img src='{data_uri(z.read(href), href)}' alt=''>")
+            else:
+                for ch in el:
+                    walk(ch)
+
+        body = next((c for c in root.iter() if local_tag(c.tag) == "text"), root)
+        for ch in body:
+            walk(ch)
+    return wrap_html("\n".join(parts), os.path.basename(path))
+
+def convert_xlsx(path):
+    parts = []
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(path, data_only=True)
+        for sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            parts.append(f"<h2 class='sheet-title'>{html.escape(sheet_name)}</h2>")
+            rows_html = []
+            for r_idx, row in enumerate(ws.iter_rows(values_only=True)):
+                if all(v is None for v in row):
+                    continue
+                tag = "th" if r_idx == 0 else "td"
+                cells = "".join(f"<{tag}>{html.escape('' if v is None else str(v))}</{tag}>" for v in row)
+                rows_html.append(f"<tr>{cells}</tr>")
+            parts.append(f"<table>{''.join(rows_html)}</table>")
+        return wrap_html("\n".join(parts), os.path.basename(path))
+    except ImportError:
+        pass
+
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            sroot = ET.fromstring(z.read("xl/sharedStrings.xml"))
+            for si in sroot:
+                if local_tag(si.tag) == "si":
+                    shared.append("".join(t.text or "" for t in si.iter() if local_tag(t.tag) == "t"))
+        sheets = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+        for idx, sh in enumerate(sheets, start=1):
+            parts.append(f"<h2 class='sheet-title'>Sayfa {idx}</h2>")
+            sroot = ET.fromstring(z.read(sh))
+            rows_html = []
+            for r_idx, row in enumerate(el for el in sroot.iter() if local_tag(el.tag) == "row"):
+                cells = []
+                tag = "th" if r_idx == 0 else "td"
+                for c in (x for x in row if local_tag(x.tag) == "c"):
+                    ctype = c.attrib.get("t", "")
+                    val = ""
+                    if ctype == "inlineStr":
+                        val = "".join(t.text or "" for t in c.iter() if local_tag(t.tag) == "t")
+                    else:
+                        v_el = next((x for x in c if local_tag(x.tag) == "v"), None)
+                        if v_el is not None and v_el.text is not None:
+                            if ctype == "s" and v_el.text.isdigit() and int(v_el.text) < len(shared):
+                                val = shared[int(v_el.text)]
+                            else:
+                                val = v_el.text
+                    cells.append(f"<{tag}>{html.escape(val)}</{tag}>")
+                if cells:
+                    rows_html.append(f"<tr>{''.join(cells)}</tr>")
+            parts.append(f"<table>{''.join(rows_html)}</table>")
+    return wrap_html("\n".join(parts), os.path.basename(path))
+
+def convert_ods(path):
+    parts = []
+    with zipfile.ZipFile(path) as z:
+        root = ET.fromstring(z.read("content.xml"))
+        for tbl in (el for el in root.iter() if local_tag(el.tag) == "table"):
+            tname = attr_any(tbl, "name") or "Sayfa"
+            parts.append(f"<h2 class='sheet-title'>{html.escape(tname)}</h2>")
+            rows_html = []
+            for r_idx, tr in enumerate(c for c in tbl if local_tag(c.tag) == "table-row"):
+                cells = []
+                tag = "th" if r_idx == 0 else "td"
+                for tc in (c for c in tr if local_tag(c.tag) == "table-cell"):
+                    rep = int(attr_any(tc, "number-columns-repeated") or "1")
+                    txt = " ".join("".join(p.itertext()) for p in tc if local_tag(p.tag) == "p")
+                    if rep > 20 and not txt:
+                        continue
+                    for _ in range(min(rep, 20)):
+                        cells.append(f"<{tag}>{html.escape(txt)}</{tag}>")
+                if any(c not in ("<td></td>", "<th></th>") for c in cells):
+                    rows_html.append(f"<tr>{''.join(cells)}</tr>")
+            parts.append(f"<table>{''.join(rows_html)}</table>")
+    return wrap_html("\n".join(parts), os.path.basename(path))
+
+def convert_pptx(path):
+    parts = []
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        slides = sorted(
+            (n for n in names if re.match(r"ppt/slides/slide\d+\.xml$", n)),
+            key=lambda s: int(re.search(r"(\d+)\.xml$", s).group(1)),
+        )
+        for idx, slide_name in enumerate(slides, start=1):
+            rels = {}
+            rel_path = f"ppt/slides/_rels/{os.path.basename(slide_name)}.rels"
+            if rel_path in names:
+                rel_root = ET.fromstring(z.read(rel_path))
+                for rel in rel_root:
+                    rid = rel.attrib.get("Id")
+                    target = rel.attrib.get("Target", "")
+                    if rid and target:
+                        target = posixpath.normpath(posixpath.join("ppt/slides", target))
+                        rels[rid] = target
+            sroot = ET.fromstring(z.read(slide_name))
+            slide_parts = [f"<h2>Slayt {idx}</h2>"]
+            for el in sroot.iter():
+                lt = local_tag(el.tag)
+                if lt == "p":
+                    txt = "".join(t.text or "" for t in el.iter() if local_tag(t.tag) == "t").strip()
+                    if txt:
+                        slide_parts.append(f"<p>{html.escape(txt)}</p>")
+                elif lt == "blip":
+                    rid = attr_any(el, "embed")
+                    target = rels.get(rid)
+                    if target and target in names:
+                        slide_parts.append(f"<img src='{data_uri(z.read(target), target)}' alt=''>")
+            parts.append(f"<div class='slide'>{''.join(slide_parts)}</div>")
+    return wrap_html("\n".join(parts), os.path.basename(path))
+
+def convert_odp(path):
+    parts = []
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        root = ET.fromstring(z.read("content.xml"))
+        for idx, page in enumerate((el for el in root.iter() if local_tag(el.tag) == "page"), start=1):
+            slide_parts = [f"<h2>Slayt {idx}</h2>"]
+            for el in page.iter():
+                lt = local_tag(el.tag)
+                if lt == "p":
+                    txt = "".join(el.itertext()).strip()
+                    if txt:
+                        slide_parts.append(f"<p>{html.escape(txt)}</p>")
+                elif lt == "image":
+                    href = attr_any(el, "href")
+                    if href and href in names:
+                        slide_parts.append(f"<img src='{data_uri(z.read(href), href)}' alt=''>")
+            parts.append(f"<div class='slide'>{''.join(slide_parts)}</div>")
+    return wrap_html("\n".join(parts), os.path.basename(path))
+
+def convert_csv(path, delimiter=","):
+    raw = read_text_auto(path)
+    reader = csv.reader(raw.splitlines(), delimiter=delimiter)
+    rows_html = []
+    for r_idx, row in enumerate(reader):
+        tag = "th" if r_idx == 0 else "td"
+        cells = "".join(f"<{tag}>{html.escape(c)}</{tag}>" for c in row)
+        rows_html.append(f"<tr>{cells}</tr>")
+    return wrap_html(f"<table>{''.join(rows_html)}</table>", os.path.basename(path))
+
+def convert_markdown(path):
+    raw = read_text_auto(path)
+    try:
+        import markdown
+        body = markdown.markdown(raw, extensions=["tables", "fenced_code"])
+    except ImportError:
+        body = f"<pre>{html.escape(raw)}</pre>"
+    return wrap_html(body, os.path.basename(path))
+
+def convert_rtf(path):
+    raw = read_text_auto(path)
+    # Remove RTF destinations like {\fonttbl...}, {\colortbl...}, {\stylesheet...}
+    raw = re.sub(r"\{\\(fonttbl|colortbl|stylesheet|info|\*)[^{}]*(\{[^{}]*\}[^{}]*)*\}", "", raw)
+    # Decode \'xx hex escapes (Windows-1254 Turkish)
+    def hex_repl(m):
+        try:
+            return bytes([int(m.group(1), 16)]).decode("cp1254")
+        except Exception:
+            return ""
+    raw = re.sub(r"\\'([0-9a-fA-F]{2})", hex_repl, raw)
+    raw = re.sub(r"\\par[d]?\b ?", "\n", raw)
+    raw = re.sub(r"\\line\b ?", "\n", raw)
+    raw = re.sub(r"\\tab\b ?", "\t", raw)
+    raw = re.sub(r"\\[a-zA-Z]+-?\d* ?", "", raw)
+    raw = raw.replace("{", "").replace("}", "")
+    lines = [html.escape(ln.rstrip()) for ln in raw.splitlines()]
+    body = "<br>\n".join(lines)
+    return wrap_html(f"<p>{body}</p>", os.path.basename(path))
+
+def convert_epub(path):
+    parts = []
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        html_files = sorted(n for n in names if n.lower().endswith((".xhtml", ".html", ".htm")))
+        for hf in html_files:
+            txt = z.read(hf).decode("utf-8", errors="replace")
+            m = re.search(r"<body[^>]*>(.*)</body>", txt, re.S | re.I)
+            parts.append(f"<div class='page-break'>{m.group(1) if m else txt}</div>")
+    return wrap_html("\n".join(parts), os.path.basename(path))
+
+if ext in ("docx", "docm", "dotx"):
+    result = convert_docx(src_path)
+elif ext in ("odt", "ott"):
+    result = convert_odf_text(src_path)
+elif ext in ("xlsx", "xlsm", "xltx"):
+    result = convert_xlsx(src_path)
+elif ext in ("ods", "ots"):
+    result = convert_ods(src_path)
+elif ext in ("pptx", "pptm", "potx", "ppsx"):
+    result = convert_pptx(src_path)
+elif ext in ("odp", "otp"):
+    result = convert_odp(src_path)
+elif ext == "csv":
+    result = convert_csv(src_path, ",")
+elif ext == "tsv":
+    result = convert_csv(src_path, "\t")
+elif ext in ("md", "markdown"):
+    result = convert_markdown(src_path)
+elif ext == "rtf":
+    result = convert_rtf(src_path)
+elif ext == "epub":
+    result = convert_epub(src_path)
+else:
+    sys.exit(1)
+
+with open(out_html, "w", encoding="utf-8") as f:
+    f.write(result)
+PYEOF
+}
+
+html_to_text() {
+    local src_html="$1" dst_txt="$2"
+    python3 - "$src_html" "$dst_txt" <<'PYEOF'
+import html
+import sys
+from html.parser import HTMLParser
+
+class TextExtractor(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.out = []
+        self.skip = False
+    def handle_starttag(self, tag, attrs):
+        if tag in ("style", "script", "head"):
+            self.skip = True
+        elif tag in ("p", "div", "tr", "h1", "h2", "h3", "h4", "li", "br"):
+            if self.out and not self.out[-1].endswith("\n"):
+                self.out.append("\n")
+        elif tag in ("td", "th"):
+            self.out.append(" | ")
+    def handle_endtag(self, tag):
+        if tag in ("style", "script", "head"):
+            self.skip = False
+        elif tag in ("p", "div", "tr", "h1", "h2", "h3", "h4", "li"):
+            if self.out and not self.out[-1].endswith("\n"):
+                self.out.append("\n")
+    def handle_data(self, data):
+        if not self.skip:
+            self.out.append(data)
+
+with open(sys.argv[1], "r", encoding="utf-8", errors="replace") as f:
+    content = f.read()
+parser = TextExtractor()
+parser.feed(content)
+text = html.unescape("".join(parser.out))
+lines = [ln.strip() if ln.strip().startswith("|") else ln.rstrip() for ln in text.splitlines()]
+with open(sys.argv[2], "w", encoding="utf-8") as f:
+    f.write("\n".join(lines).strip() + "\n")
+PYEOF
+}
+
+convert_text_to_pdf() {
+    local src="$1" dst="$2"
+    paps "$src" | ps2pdf - "$dst" &>/dev/null && [[ ${PIPESTATUS[0]} -eq 0 && -f "$dst" ]]
+}
+
+convert_html_to_pdf() {
+    local src_html="$1" dst="$2" idx="$3"
+    if command -v weasyprint &>/dev/null && weasyprint "$src_html" "$dst" &>/dev/null && [[ -f "$dst" ]]; then
+        return 0
+    elif command -v wkhtmltopdf &>/dev/null && wkhtmltopdf --enable-local-file-access "$src_html" "$dst" &>/dev/null && [[ -f "$dst" ]]; then
+        return 0
+    fi
+    local tmp_txt="${tmp_dir}/plain_${idx}.txt"
+    if html_to_text "$src_html" "$tmp_txt" && convert_text_to_pdf "$tmp_txt" "$dst"; then
+        return 0
+    fi
+    return 1
+}
+
+files=()
+skipped=0
+all_pdfs=true
+for f in "$@"; do
+    [[ -f "$f" ]] || { ((skipped++)); continue; }
+    mimetype=$(file -b --mime-type "$f")
+    ext=$(file_ext "$f")
+    if is_supported_file "$mimetype" "$ext"; then
+        files+=("$f")
+        if ! is_pdf_file "$mimetype" "$ext"; then
+            all_pdfs=false
+        fi
+    else
+        ((skipped++))
+    fi
+done
+
+if [[ ${#files[@]} -eq 0 ]]; then
+    notify-send "PDF Yap" "Desteklenen bir dosya seçilmedi."
+    exit 1
+fi
+
+if [[ ${#files[@]} -eq 1 && "$all_pdfs" == true ]]; then
+    notify-send "PDF Yap" "Seçilen dosya zaten PDF. Birleştirmek için birden fazla dosya seçin."
+    exit 0
+fi
+
+out_base=""
+if [[ ${#files[@]} -gt 1 ]]; then
+    default_name="belge"
+    [[ "$all_pdfs" == true ]] && default_name="birlesik"
+
+    dialog_lines=()
+    while IFS= read -r line; do
+        [[ -n "$line" ]] && dialog_lines+=("$line")
+    done < <(show_order_dialog "$default_name" "${files[@]}")
+
+    [[ ${#dialog_lines[@]} -lt 2 ]] && exit 0
+    out_base="${dialog_lines[0]}"
+    files=("${dialog_lines[@]:1}")
+fi
+
+first="${files[0]}"
+dir=$(dirname "$first")
+if [[ ${#files[@]} -eq 1 ]]; then
+    fname=$(basename "$first")
+    if [[ "$fname" == *.* ]]; then
+        output=$(unique_path "${dir}/${fname%.*}" "pdf")
+    else
+        output=$(unique_path "${dir}/${fname}" "pdf")
+    fi
+else
+    output=$(unique_path "${dir}/${out_base}" "pdf")
+fi
+
+tmp_dir=$(mktemp -d)
+trap 'rm -rf "$tmp_dir"' EXIT
+
+pdf_parts=()
+idx=0
+fail=0
+for f in "${files[@]}"; do
+    mimetype=$(file -b --mime-type "$f")
+    ext=$(file_ext "$f")
+    part_pdf="${tmp_dir}/part_${idx}.pdf"
+    part_html="${tmp_dir}/part_${idx}.html"
+
+    if is_pdf_file "$mimetype" "$ext"; then
+        pdf_parts+=("$f")
+    elif is_doc_html_convertible "$mimetype" "$ext"; then
+        if [[ "$ext" == "epub" ]] && command -v ebook-convert &>/dev/null && ebook-convert "$f" "$part_pdf" &>/dev/null && [[ -f "$part_pdf" ]]; then
+            pdf_parts+=("$part_pdf")
+        elif [[ "$ext" == "rtf" ]] && command -v unrtf &>/dev/null && unrtf --html "$f" > "$part_html" 2>/dev/null && convert_html_to_pdf "$part_html" "$part_pdf" "$idx"; then
+            pdf_parts+=("$part_pdf")
+        elif doc_to_html "$f" "$ext" "$part_html" && convert_html_to_pdf "$part_html" "$part_pdf" "$idx"; then
+            pdf_parts+=("$part_pdf")
+        else
+            rm -f "$part_pdf" "$part_html"
+            ((fail++))
+        fi
+    elif is_legacy_office_file "$mimetype" "$ext"; then
+        tmp_txt="${tmp_dir}/legacy_${idx}.txt"
+        if [[ "$ext" == "doc" || "$ext" == "dot" ]] && command -v abiword &>/dev/null && abiword --to=pdf -o "$part_pdf" "$f" &>/dev/null && [[ -f "$part_pdf" ]]; then
+            pdf_parts+=("$part_pdf")
+        elif [[ "$ext" == "doc" || "$ext" == "dot" ]] && command -v antiword &>/dev/null && antiword "$f" > "$tmp_txt" 2>/dev/null && convert_text_to_pdf "$tmp_txt" "$part_pdf"; then
+            pdf_parts+=("$part_pdf")
+        elif [[ "$ext" == "xls" || "$ext" == "xlt" ]] && command -v catdoc &>/dev/null && xls2csv "$f" > "$tmp_txt" 2>/dev/null && convert_text_to_pdf "$tmp_txt" "$part_pdf"; then
+            pdf_parts+=("$part_pdf")
+        elif [[ "$ext" == "ppt" || "$ext" == "pot" || "$ext" == "pps" ]] && command -v catppt &>/dev/null && catppt "$f" > "$tmp_txt" 2>/dev/null && convert_text_to_pdf "$tmp_txt" "$part_pdf"; then
+            pdf_parts+=("$part_pdf")
+        else
+            rm -f "$part_pdf" "$tmp_txt"
+            ((fail++))
+        fi
+    elif is_html_file "$mimetype" "$ext"; then
+        if convert_html_to_pdf "$f" "$part_pdf" "$idx"; then
+            pdf_parts+=("$part_pdf")
+        else
+            rm -f "$part_pdf"
+            ((fail++))
+        fi
+    elif is_ps_file "$mimetype" "$ext"; then
+        if ps2pdf "$f" "$part_pdf" &>/dev/null && [[ -f "$part_pdf" ]]; then
+            pdf_parts+=("$part_pdf")
+        else
+            rm -f "$part_pdf"
+            ((fail++))
+        fi
+    elif is_image_file "$mimetype" "$ext"; then
+        if [[ "$ext" == "svg" || "$mimetype" == "image/svg+xml" ]] && command -v rsvg-convert &>/dev/null && rsvg-convert -f pdf -o "$part_pdf" "$f" &>/dev/null; then
+            pdf_parts+=("$part_pdf")
+        elif "$IM_CMD" "$f" "$part_pdf" &>/dev/null && [[ -f "$part_pdf" ]]; then
+            pdf_parts+=("$part_pdf")
+        else
+            rm -f "$part_pdf"
+            ((fail++))
+        fi
+    elif is_text_file "$mimetype" "$ext"; then
+        if convert_text_to_pdf "$f" "$part_pdf"; then
+            pdf_parts+=("$part_pdf")
+        else
+            rm -f "$part_pdf"
+            ((fail++))
+        fi
+    fi
+    ((idx++))
+done
+
+if [[ ${#pdf_parts[@]} -eq 0 ]]; then
+    notify-send "PDF Yap" "✘ Dosyalar işlenemedi."
+    exit 1
+fi
+
+if [[ ${#pdf_parts[@]} -eq 1 ]]; then
+    ok_merge=0
+    cp "${pdf_parts[0]}" "$output" && ok_merge=1
+else
+    ok_merge=0
+    pdfunite "${pdf_parts[@]}" "$output" &>/dev/null && ok_merge=1
+fi
+
+if [[ $ok_merge -eq 1 && -f "$output" ]]; then
+    notes=()
+    [[ $fail -gt 0 ]] && notes+=("${fail} hatalı")
+    [[ $skipped -gt 0 ]] && notes+=("${skipped} desteklenmeyen atlandı")
+    if [[ ${#notes[@]} -eq 0 ]]; then
+        notify-send "PDF Yap" "✔ ${#pdf_parts[@]} dosya → $(basename "$output")"
+    else
+        note_str=$(IFS=', '; echo "${notes[*]}")
+        notify-send "PDF Yap" "✔ ${#pdf_parts[@]} dosya → $(basename "$output") (${note_str})"
+    fi
+else
+    rm -f "$output"
+    notify-send "PDF Yap" "✘ PDF oluşturulamadı."
+    exit 1
+fi

@@ -1,0 +1,26 @@
+# Editor / OS junk
+*~
+*.swp
+*.swo
+*.bak
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Local env / secrets
+.env
+.env.*
+
+# Logs / temp files
+*.log
+*.tmp
+
+# Local-only scripts
+scripts/system/Backup
+
+# Local LLM instructions & rules
+AGENTS.md
+LLM_RULES.md

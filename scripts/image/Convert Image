@@ -1,0 +1,61 @@
+#!/bin/bash
+
+[ $# -eq 0 ] && exit 0
+
+MENU_WIDTH=800
+MENU_HEIGHT=760
+
+format=$(zenity --list --title="Görsel Dönüştür" \
+    --text="Hedef formatı seçin (çift tıkla):" \
+    --column="Format" --print-column=1 \
+    --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
+    "png" "jpg" "webp" "bmp" "tiff" "pdf" "gif")
+[ -z "$format" ] && exit 0
+
+if command -v magick &>/dev/null; then
+    IM_CMD="magick"
+else
+    IM_CMD="convert"
+fi
+
+unique_path() {
+    local base="$1" ext="$2" candidate="${1}.${2}" i=1
+    while [[ -e "$candidate" ]]; do
+        candidate="${base}_(${i}).${ext}"
+        ((i++))
+    done
+    printf '%s' "$candidate"
+}
+
+ok=0 fail=0 skip=0
+for input in "$@"; do
+    [[ -f "$input" ]] || { ((skip++)); continue; }
+    mimetype=$(file -b --mime-type "$input")
+    if [[ "$mimetype" != image/* ]]; then
+        ((skip++))
+        continue
+    fi
+
+    filename=$(basename "$input")
+    name="${filename%.*}"
+    dir=$(dirname "$input")
+    output=$(unique_path "${dir}/${name}" "$format")
+
+    extra_args=()
+    if [[ "$format" == "jpg" || "$format" == "bmp" ]]; then
+        extra_args=(-background white -alpha remove -alpha off)
+    fi
+
+    if "$IM_CMD" "$input" "${extra_args[@]}" "$output"; then
+        ((ok++))
+    else
+        rm -f "$output"
+        ((fail++))
+    fi
+done
+
+if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
+    notify-send "Görsel Dönüştür" "✔ ${ok} görsel → ${format}"
+else
+    notify-send "Görsel Dönüştür" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+fi

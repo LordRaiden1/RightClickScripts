@@ -1,0 +1,87 @@
+#!/bin/bash
+
+[ $# -eq 0 ] && exit 0
+
+MENU_WIDTH=800
+MENU_HEIGHT=640
+
+format=$(zenity --list --title="Ses Çıkar" \
+    --text="Ses formatını seçin (çift tıkla):" \
+    --column="Format" --print-column=1 \
+    --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
+    "opus" "mp3" "m4a" "wav")
+[ -z "$format" ] && exit 0
+
+unique_path() {
+    local base="$1" ext="$2" candidate="${1}.${2}" i=1
+    while [[ -e "$candidate" ]]; do
+        candidate="${base}_(${i}).${ext}"
+        ((i++))
+    done
+    printf '%s' "$candidate"
+}
+
+kill_tree() {
+    local pid="$1" child
+    for child in $(pgrep -P "$pid" 2>/dev/null); do
+        kill_tree "$child"
+    done
+    kill -TERM "$pid" 2>/dev/null
+    sleep 0.1
+    kill -KILL "$pid" 2>/dev/null
+}
+
+case "$format" in
+    opus) codec_args=(-vn -c:a libopus -b:a 128k) ;;
+    mp3)  codec_args=(-vn -c:a libmp3lame -q:a 2) ;;
+    m4a)  codec_args=(-vn -c:a aac -b:a 192k) ;;
+    wav)  codec_args=(-vn -c:a pcm_s16le) ;;
+esac
+
+ok=0 fail=0 skip=0
+for input in "$@"; do
+    [[ -f "$input" ]] || { ((skip++)); continue; }
+    mimetype=$(file -b --mime-type "$input")
+    if [[ "$mimetype" != video/* && "$mimetype" != audio/* ]]; then
+        ((skip++))
+        continue
+    fi
+
+    filename=$(basename "$input")
+    name="${filename%.*}"
+    dir=$(dirname "$input")
+    output=$(unique_path "${dir}/${name}" "$format")
+
+    ffmpeg -nostdin -y -i "$input" "${codec_args[@]}" "$output" &>/dev/null &
+    ff_pid=$!
+
+    (
+        while kill -0 "$ff_pid" 2>/dev/null; do
+            echo "# Ses çıkarılıyor: $filename"
+            sleep 0.5
+        done
+    ) | zenity --progress --title="Ses Çıkar" \
+        --text="Ses çıkarılıyor: $filename" --pulsate --auto-close --width="$MENU_WIDTH"
+
+    if [[ $? -ne 0 ]]; then
+        kill_tree "$ff_pid"
+        wait "$ff_pid" 2>/dev/null
+        rm -f "$output"
+        notify-send "Ses Çıkar" "İptal edildi."
+        exit 0
+    fi
+
+    wait "$ff_pid"
+    if [[ $? -eq 0 ]]; then
+        ((ok++))
+    else
+        rm -f "$output"
+        ((fail++))
+    fi
+done
+
+if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
+    notify-send "Ses Çıkar" "✔ ${ok} ses dosyası → ${format}"
+else
+    notify-send "Ses Çıkar" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+fi

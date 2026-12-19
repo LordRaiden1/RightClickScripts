@@ -1,0 +1,293 @@
+#!/bin/bash
+
+[ $# -eq 0 ] && exit 0
+
+MENU_WIDTH=800
+MENU_HEIGHT=520
+
+if command -v magick &>/dev/null; then
+    IM_CMD="magick"
+else
+    IM_CMD="convert"
+fi
+
+unique_path() {
+    local base="$1" ext="$2" candidate="${1}.${2}" i=1
+    while [[ -e "$candidate" ]]; do
+        candidate="${base}_(${i}).${ext}"
+        ((i++))
+    done
+    printf '%s' "$candidate"
+}
+
+show_order_dialog() {
+    python3 - "$MENU_WIDTH" "$MENU_HEIGHT" "$@" <<'PYEOF'
+import os
+import sys
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+
+win_w = int(sys.argv[1])
+win_h = int(sys.argv[2])
+paths = sys.argv[3:]
+
+class OrderWindow(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="DOCX Yap — Sıralama")
+        self.set_default_size(win_w, win_h)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_border_width(18)
+        self.result = None
+
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.add(vbox)
+
+        lbl = Gtk.Label()
+        lbl.set_markup(
+            "<b>Dosya sırasını ayarlayın</b> (sürükle-bırak yapabilir veya butonları kullanabilirsiniz):"
+        )
+        lbl.set_halign(Gtk.Align.START)
+        vbox.pack_start(lbl, False, False, 0)
+
+        hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        vbox.pack_start(hbox, True, True, 0)
+
+        self.store = Gtk.ListStore(int, str, str)
+        for i, p in enumerate(paths, start=1):
+            self.store.append([i, os.path.basename(p), p])
+
+        self.tree = Gtk.TreeView(model=self.store)
+        self.tree.set_reorderable(True)
+        self.tree.set_headers_visible(True)
+
+        col_num = Gtk.TreeViewColumn("#", Gtk.CellRendererText(), text=0)
+        col_num.set_fixed_width(45)
+        self.tree.append_column(col_num)
+
+        col_name = Gtk.TreeViewColumn("Dosya Adı", Gtk.CellRendererText(), text=1)
+        col_name.set_expand(True)
+        self.tree.append_column(col_name)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroll.add(self.tree)
+        hbox.pack_start(scroll, True, True, 0)
+
+        ctrl_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        up_btn = Gtk.Button(label="▲ Yukarı")
+        down_btn = Gtk.Button(label="▼ Aşağı")
+        del_btn = Gtk.Button(label="✕ Çıkar")
+        ctrl_box.pack_start(up_btn, False, False, 0)
+        ctrl_box.pack_start(down_btn, False, False, 0)
+        ctrl_box.pack_start(del_btn, False, False, 12)
+        hbox.pack_start(ctrl_box, False, False, 0)
+
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        btn_box.set_halign(Gtk.Align.END)
+        cancel_btn = Gtk.Button(label="İptal")
+        ok_btn = Gtk.Button(label="DOCX Oluştur")
+        ok_btn.get_style_context().add_class("suggested-action")
+        btn_box.pack_start(cancel_btn, False, False, 0)
+        btn_box.pack_start(ok_btn, False, False, 0)
+        vbox.pack_end(btn_box, False, False, 0)
+
+        up_btn.connect("clicked", lambda *_: self.move_selected(-1))
+        down_btn.connect("clicked", lambda *_: self.move_selected(1))
+        del_btn.connect("clicked", self.remove_selected)
+        self.store.connect("row-inserted", lambda *_: self.renumber())
+        self.store.connect("row-deleted", lambda *_: self.renumber())
+        cancel_btn.connect("clicked", lambda *_: self.close())
+        ok_btn.connect("clicked", self.on_ok)
+        self.connect("destroy", Gtk.main_quit)
+
+    def renumber(self):
+        for idx, row in enumerate(self.store, start=1):
+            row[0] = idx
+
+    def move_selected(self, direction):
+        sel = self.tree.get_selection()
+        model, it = sel.get_selected()
+        if it is None:
+            return
+        idx = model.get_path(it).get_indices()[0]
+        target = idx + direction
+        if 0 <= target < len(model):
+            target_it = model.get_iter((target,))
+            if direction < 0:
+                model.move_before(it, target_it)
+            else:
+                model.move_after(it, target_it)
+            self.renumber()
+
+    def remove_selected(self, *_):
+        sel = self.tree.get_selection()
+        model, it = sel.get_selected()
+        if it is not None and len(model) > 1:
+            model.remove(it)
+            self.renumber()
+
+    def on_ok(self, *_):
+        self.result = [row[2] for row in self.store]
+        self.close()
+
+win = OrderWindow()
+win.show_all()
+Gtk.main()
+if win.result:
+    for p in win.result:
+        print(p)
+PYEOF
+}
+
+is_supported_text() {
+    local mime="$1"
+    [[ "$mime" == text/* || "$mime" == "application/json" || "$mime" == "application/xml" ]]
+}
+
+files=()
+for f in "$@"; do
+    [[ -f "$f" ]] || continue
+    mimetype=$(file -b --mime-type "$f")
+    if [[ "$mimetype" == image/* ]] || is_supported_text "$mimetype"; then
+        files+=("$f")
+    fi
+done
+
+if [[ ${#files[@]} -eq 0 ]]; then
+    notify-send "DOCX Yap" "Desteklenen görsel veya metin dosyası seçilmedi."
+    exit 1
+fi
+
+if [[ ${#files[@]} -gt 1 ]]; then
+    ordered=()
+    while IFS= read -r line; do
+        [[ -n "$line" ]] && ordered+=("$line")
+    done < <(show_order_dialog "${files[@]}")
+
+    [[ ${#ordered[@]} -eq 0 ]] && exit 0
+    files=("${ordered[@]}")
+fi
+
+first="${files[0]}"
+dir=$(dirname "$first")
+if [[ ${#files[@]} -eq 1 ]]; then
+    fname=$(basename "$first")
+    output=$(unique_path "${dir}/${fname%.*}" "docx")
+else
+    output=$(unique_path "${dir}/belge" "docx")
+fi
+
+tmp_dir=$(mktemp -d)
+trap 'rm -rf "$tmp_dir"' EXIT
+
+items=()
+idx=0
+for f in "${files[@]}"; do
+    mimetype=$(file -b --mime-type "$f")
+    if [[ "$mimetype" == image/* ]]; then
+        img_path="$f"
+        if [[ "$mimetype" != "image/jpeg" && "$mimetype" != "image/png" ]]; then
+            tmp_png="${tmp_dir}/img_${idx}.png"
+            if "$IM_CMD" "$f" "$tmp_png" &>/dev/null; then
+                img_path="$tmp_png"
+            else
+                ((idx++))
+                continue
+            fi
+        fi
+        dims=$("$IM_CMD" identify -format "%w %h" "$img_path" 2>/dev/null || identify -format "%w %h" "$img_path" 2>/dev/null || echo "0 0")
+        items+=("img|${img_path}|${dims}")
+    elif is_supported_text "$mimetype"; then
+        items+=("txt|${f}|0 0")
+    fi
+    ((idx++))
+done
+
+if [[ ${#items[@]} -eq 0 ]]; then
+    notify-send "DOCX Yap" "✘ Dosyalar işlenemedi."
+    exit 1
+fi
+
+if python3 - "$output" "${items[@]}" <<'PYEOF'
+import os
+import re
+import sys
+from docx import Document
+from docx.shared import Cm, Pt
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+out_path = sys.argv[1]
+items = sys.argv[2:]
+
+XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+def read_text_file(path):
+    for enc in ("utf-8-sig", "utf-8", "cp1254", "latin-1"):
+        try:
+            with open(path, "r", encoding=enc) as f:
+                return XML_CTRL_RE.sub("", f.read())
+        except UnicodeDecodeError:
+            continue
+    return ""
+
+doc = Document()
+section = doc.sections[0]
+section.page_width = Cm(21.0)
+section.page_height = Cm(29.7)
+section.top_margin = Cm(1.5)
+section.bottom_margin = Cm(1.5)
+section.left_margin = Cm(1.5)
+section.right_margin = Cm(1.5)
+
+max_w = 17.5
+max_h = 25.5
+mono_exts = {".log", ".json", ".xml", ".sh", ".py", ".ini", ".conf", ".yaml", ".yml", ".csv"}
+
+for idx, item in enumerate(items):
+    kind, path, dims = item.split("|", 2)
+
+    if kind == "img":
+        parts = dims.split()
+        w_px = int(parts[0]) if len(parts) >= 2 and parts[0].isdigit() else 0
+        h_px = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 0
+
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(0)
+        p.paragraph_format.line_spacing = 1.0
+        if idx > 0:
+            p.paragraph_format.page_break_before = True
+
+        run = p.add_run()
+        if w_px > 0 and h_px > 0 and (h_px / w_px) > (max_h / max_w):
+            run.add_picture(path, height=Cm(max_h))
+        else:
+            run.add_picture(path, width=Cm(max_w))
+    else:
+        content = read_text_file(path)
+        ext = os.path.splitext(path)[1].lower()
+        is_mono = ext in mono_exts
+        lines = content.splitlines() or [""]
+
+        for line_idx, line in enumerate(lines):
+            p = doc.add_paragraph()
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(2)
+            p.paragraph_format.line_spacing = 1.15
+            if idx > 0 and line_idx == 0:
+                p.paragraph_format.page_break_before = True
+            run = p.add_run(line)
+            run.font.name = "DejaVu Sans Mono" if is_mono else "DejaVu Sans"
+            run.font.size = Pt(9.5 if is_mono else 10.5)
+
+doc.save(out_path)
+PYEOF
+then
+    notify-send "DOCX Yap" "✔ ${#items[@]} dosya → $(basename "$output")"
+else
+    rm -f "$output"
+    notify-send "DOCX Yap" "✘ DOCX oluşturulamadı."
+    exit 1
+fi

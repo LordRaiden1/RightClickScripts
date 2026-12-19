@@ -1,0 +1,97 @@
+#!/bin/bash
+
+[ $# -eq 0 ] && exit 0
+
+unique_path() {
+    local base="$1" ext="$2" candidate="${1}.${2}" i=1
+    while [[ -e "$candidate" ]]; do
+        candidate="${base}_(${i}).${ext}"
+        ((i++))
+    done
+    printf '%s' "$candidate"
+}
+
+convert_csv_to_xlsx() {
+    local src="$1" dst="$2"
+    python3 - "$src" "$dst" <<'PYEOF'
+import csv
+import sys
+import openpyxl
+from openpyxl.styles import Font
+from openpyxl.utils import get_column_letter
+
+src, dst = sys.argv[1], sys.argv[2]
+
+raw = None
+for enc in ("utf-8-sig", "utf-8", "cp1254", "latin-1"):
+    try:
+        with open(src, "r", encoding=enc, newline="") as f:
+            raw = f.read()
+        break
+    except UnicodeDecodeError:
+        continue
+
+if raw is None:
+    sys.exit(1)
+
+sample = raw[:4096]
+dialect = None
+try:
+    dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+except csv.Error:
+    pass
+
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = "Veri"
+
+lines = raw.splitlines()
+reader = csv.reader(lines, dialect) if dialect else csv.reader(lines, delimiter=",")
+
+col_widths = {}
+bold_font = Font(bold=True)
+
+for row_idx, row in enumerate(reader, start=1):
+    for col_idx, val in enumerate(row, start=1):
+        cell = ws.cell(row=row_idx, column=col_idx, value=val)
+        if row_idx == 1:
+            cell.font = bold_font
+        length = len(str(val))
+        if length > col_widths.get(col_idx, 0):
+            col_widths[col_idx] = length
+
+for col_idx, width in col_widths.items():
+    ws.column_dimensions[get_column_letter(col_idx)].width = min(width + 4, 50)
+
+wb.save(dst)
+PYEOF
+}
+
+ok=0 fail=0 skip=0
+for input in "$@"; do
+    [[ -f "$input" ]] || { ((skip++)); continue; }
+    mimetype=$(file -b --mime-type "$input")
+    ext_lower=$(printf '%s' "${input##*.}" | tr '[:upper:]' '[:lower:]')
+    if [[ "$ext_lower" != "csv" && "$ext_lower" != "tsv" && "$mimetype" != "text/csv" ]]; then
+        ((skip++))
+        continue
+    fi
+
+    filename=$(basename "$input")
+    name="${filename%.*}"
+    dir=$(dirname "$input")
+    output=$(unique_path "${dir}/${name}" "xlsx")
+
+    if convert_csv_to_xlsx "$input" "$output"; then
+        ((ok++))
+    else
+        rm -f "$output"
+        ((fail++))
+    fi
+done
+
+if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
+    notify-send "CSV XLSX Dönüştür" "✔ ${ok} dosya XLSX'e dönüştürüldü"
+else
+    notify-send "CSV XLSX Dönüştür" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+fi
