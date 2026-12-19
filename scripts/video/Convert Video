@@ -5,52 +5,52 @@
 MENU_WIDTH=800
 MENU_HEIGHT=600
 
-format=$(zenity --list --title="Video Dönüştür" \
-    --text="Hedef video formatını seçin (çift tıkla):" \
-    --column="Format" --column="Açıklama" --print-column=1 \
+format=$(zenity --list --title="Convert Video" \
+    --text="Select target video format (double-click):" \
+    --column="Format" --column="Description" --print-column=1 \
     --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
-    "mp4" "MP4 — En yaygın uyumluluk" \
-    "mkv" "MKV — Esnek konteyner (tüm kodlayıcılar)" \
-    "webm" "WebM — Web ve tarayıcı uyumlu" \
-    "mov" "MOV — QuickTime / kurgu" \
-    "avi" "AVI — Klasik cihaz uyumluluğu")
+    "mp4" "MP4 — Widest compatibility" \
+    "mkv" "MKV — Flexible container (all codecs)" \
+    "webm" "WebM — Web and browser friendly" \
+    "mov" "MOV — QuickTime / editing" \
+    "avi" "AVI — Legacy device compatibility")
 [ -z "$format" ] && exit 0
 
 case "$format" in
     webm)
         encoder_rows=(
-            "av1" "AV1 — En yüksek sıkıştırma, modern"
-            "vp9" "VP9 — WebM standardı"
+            "av1" "AV1 — Highest compression, modern"
+            "vp9" "VP9 — WebM standard"
         )
         ;;
     avi)
         encoder_rows=(
-            "h264" "H.264 — Yüksek kalite / uyumluluk"
-            "mpeg4" "MPEG-4 — Klasik AVI uyumluluğu"
+            "h264" "H.264 — High quality / compatibility"
+            "mpeg4" "MPEG-4 — Legacy AVI compatibility"
         )
         ;;
     mkv)
         encoder_rows=(
-            "h264" "H.264 — Hızlı, en yaygın uyumluluk"
-            "h265" "H.265 (HEVC) — Küçük boyut, yüksek kalite"
-            "av1" "AV1 — En iyi sıkıştırma, modern"
-            "vp9" "VP9 — Yüksek sıkıştırma"
-            "copy" "Kopyala — Yeniden kodlamadan konteyner değiştir"
+            "h264" "H.264 — Fast, widest compatibility"
+            "h265" "H.265 (HEVC) — Small size, high quality"
+            "av1" "AV1 — Best compression, modern"
+            "vp9" "VP9 — High compression"
+            "copy" "Copy — Change container without re-encoding"
         )
         ;;
     *)
         encoder_rows=(
-            "h264" "H.264 — Hızlı, en yaygın uyumluluk"
-            "h265" "H.265 (HEVC) — Küçük boyut, yüksek kalite"
-            "av1" "AV1 — En iyi sıkıştırma, modern"
-            "copy" "Kopyala — Yeniden kodlamadan konteyner değiştir"
+            "h264" "H.264 — Fast, widest compatibility"
+            "h265" "H.265 (HEVC) — Small size, high quality"
+            "av1" "AV1 — Best compression, modern"
+            "copy" "Copy — Change container without re-encoding"
         )
         ;;
 esac
 
-codec=$(zenity --list --title="Video Dönüştür ($format)" \
-    --text="Kodlayıcı (codec) seçin (çift tıkla):" \
-    --column="Kodlayıcı" --column="Açıklama" --print-column=1 \
+codec=$(zenity --list --title="Convert Video ($format)" \
+    --text="Select encoder (codec) (double-click):" \
+    --column="Encoder" --column="Description" --print-column=1 \
     --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
     "${encoder_rows[@]}")
 [ -z "$codec" ] && exit 0
@@ -128,17 +128,17 @@ for input in "$@"; do
 
     (
         while kill -0 "$ff_pid" 2>/dev/null; do
-            echo "# Dönüştürülüyor ($codec): $filename"
+            echo "# Converting ($codec): $filename"
             sleep 0.5
         done
-    ) | zenity --progress --title="Video Dönüştür" \
-        --text="Dönüştürülüyor ($codec): $filename" --pulsate --auto-close --width="$MENU_WIDTH"
+    ) | zenity --progress --title="Convert Video" \
+        --text="Converting ($codec): $filename" --pulsate --auto-close --width="$MENU_WIDTH"
 
     if [[ $? -ne 0 ]]; then
         kill_tree "$ff_pid"
         wait "$ff_pid" 2>/dev/null
         rm -f "$output"
-        notify-send "Video Dönüştür" "İptal edildi."
+        notify-send "Convert Video" "Canceled."
         exit 0
     fi
 
@@ -152,7 +152,7 @@ for input in "$@"; do
 done
 
 if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "Video Dönüştür" "✔ ${ok} video → ${format} (${codec})"
+    notify-send "Convert Video" "✔ ${ok} video(s) → ${format} (${codec})"
 else
-    notify-send "Video Dönüştür" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+    notify-send "Convert Video" "Done — ✔ ${ok} succeeded, ✘ ${fail} failed, ⏭ ${skip} skipped"
 fi

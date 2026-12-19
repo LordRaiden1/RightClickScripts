@@ -37,14 +37,14 @@ win_w = int(sys.argv[2])
 win_h = int(sys.argv[3])
 
 PRESETS = {
-    "Yüksek (24 FPS, 720px)": (24, 720, 256, "sierra2_4a"),
-    "Dengeli (15 FPS, 640px — Önerilen)": (15, 640, 256, "bayer:bayer_scale=3"),
-    "Hafif (10 FPS, 480px)": (10, 480, 128, "bayer:bayer_scale=2"),
+    "High (24 FPS, 720px)": (24, 720, 256, "sierra2_4a"),
+    "Balanced (15 FPS, 640px — Recommended)": (15, 640, 256, "bayer:bayer_scale=3"),
+    "Light (10 FPS, 480px)": (10, 480, 128, "bayer:bayer_scale=2"),
 }
 
 class GifWindow(Gtk.Window):
     def __init__(self):
-        super().__init__(title="GIF Oluştur")
+        super().__init__(title="Create GIF")
         self.set_default_size(win_w, win_h)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_border_width(18)
@@ -58,8 +58,8 @@ class GifWindow(Gtk.Window):
         title_lbl.set_halign(Gtk.Align.START)
         vbox.pack_start(title_lbl, False, False, 0)
 
-        # Kalite profili
-        q_lbl = Gtk.Label(label="Kalite Profili:")
+        # Quality profile
+        q_lbl = Gtk.Label(label="Quality Profile:")
         q_lbl.set_halign(Gtk.Align.START)
         vbox.pack_start(q_lbl, False, False, 0)
 
@@ -69,7 +69,7 @@ class GifWindow(Gtk.Window):
         self.preset_combo.set_active(1)
         vbox.pack_start(self.preset_combo, False, False, 0)
 
-        # FPS ve Genislik ince ayar
+        # FPS and max width fine-tuning
         grid = Gtk.Grid(column_spacing=16, row_spacing=10)
         vbox.pack_start(grid, False, False, 4)
 
@@ -78,7 +78,7 @@ class GifWindow(Gtk.Window):
         self.fps_spin = Gtk.SpinButton.new_with_range(5, 30, 1)
         self.fps_spin.set_value(15)
 
-        w_lbl = Gtk.Label(label="Maksimum Genişlik (px):")
+        w_lbl = Gtk.Label(label="Max Width (px):")
         w_lbl.set_halign(Gtk.Align.START)
         self.width_spin = Gtk.SpinButton.new_with_range(200, 1920, 40)
         self.width_spin.set_value(640)
@@ -88,9 +88,9 @@ class GifWindow(Gtk.Window):
         grid.attach(w_lbl, 2, 0, 1, 1)
         grid.attach(self.width_spin, 3, 0, 1, 1)
 
-        # Hedef boyut (MB)
+        # Target file size (MB)
         target_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        self.limit_check = Gtk.CheckButton(label="Hedef dosya boyutu sınırı (MB):")
+        self.limit_check = Gtk.CheckButton(label="Target file size limit (MB):")
         self.limit_check.set_active(False)
         self.mb_spin = Gtk.SpinButton.new_with_range(0.5, 100.0, 0.5)
         self.mb_spin.set_digits(1)
@@ -102,18 +102,18 @@ class GifWindow(Gtk.Window):
 
         hint_lbl = Gtk.Label()
         hint_lbl.set_markup(
-            "<small><i>Not: Hedef boyut seçilirse, GIF bu boyutun altına inene kadar "
-            "genişlik/FPS otomatik optimize edilir.</i></small>"
+            "<small><i>Note: If a target size is set, width/FPS are automatically "
+            "adjusted until the GIF fits under the limit.</i></small>"
         )
         hint_lbl.set_halign(Gtk.Align.START)
         hint_lbl.set_line_wrap(True)
         vbox.pack_start(hint_lbl, False, False, 0)
 
-        # Butonlar
+        # Buttons
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         btn_box.set_halign(Gtk.Align.END)
-        cancel_btn = Gtk.Button(label="İptal")
-        ok_btn = Gtk.Button(label="GIF Oluştur")
+        cancel_btn = Gtk.Button(label="Cancel")
+        ok_btn = Gtk.Button(label="Create GIF")
         ok_btn.get_style_context().add_class("suggested-action")
         btn_box.pack_start(cancel_btn, False, False, 0)
         btn_box.pack_start(ok_btn, False, False, 0)
@@ -159,7 +159,7 @@ for input in "$@"; do
     [[ -f "$input" ]] || continue
     mimetype=$(file -b --mime-type "$input")
     if [[ "$mimetype" != video/* ]]; then
-        notify-send "GIF Oluştur" "Geçersiz video dosyası: $(basename "$input")"
+        notify-send "Create GIF" "Invalid video file: $(basename "$input")"
         continue
     fi
 
@@ -212,26 +212,26 @@ for input in "$@"; do
 
     (
         while kill -0 "$worker_pid" 2>/dev/null; do
-            echo "# GIF oluşturuluyor: $filename"
+            echo "# Creating GIF: $filename"
             sleep 0.5
         done
-    ) | zenity --progress --title="GIF Oluştur" \
-        --text="GIF oluşturuluyor: $filename" --pulsate --auto-close --width="$MENU_WIDTH"
+    ) | zenity --progress --title="Create GIF" \
+        --text="Creating GIF: $filename" --pulsate --auto-close --width="$MENU_WIDTH"
 
     if [[ $? -ne 0 ]]; then
         kill_tree "$worker_pid"
         wait "$worker_pid" 2>/dev/null
         rm -f "$output"
-        notify-send "GIF Oluştur" "İptal edildi."
+        notify-send "Create GIF" "Canceled."
         exit 0
     fi
 
     wait "$worker_pid"
     if [[ $? -eq 0 && -f "$output" ]]; then
         final_mb=$(awk "BEGIN {printf \"%.2f\", $(stat -c%s "$output") / 1048576}")
-        notify-send "GIF Oluştur" "✔ $(basename "$output") (${final_mb} MB)"
+        notify-send "Create GIF" "✔ $(basename "$output") (${final_mb} MB)"
     else
         rm -f "$output"
-        notify-send "GIF Oluştur" "✘ GIF oluşturulamadı: $filename"
+        notify-send "Create GIF" "✘ Failed to create GIF: $filename"
     fi
 done

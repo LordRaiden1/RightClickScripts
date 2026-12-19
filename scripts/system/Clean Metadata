@@ -27,12 +27,12 @@ for input in "$@"; do
 
     if [[ "$filename" == *.* ]]; then
         ext="${filename##*.}"
-        output=$(unique_path "${dir}/${name}_temiz" "$ext")
+        output=$(unique_path "${dir}/${name}_cleaned" "$ext")
     else
-        output="${dir}/${filename}_temiz"
+        output="${dir}/${filename}_cleaned"
         i=1
         while [[ -e "$output" ]]; do
-            output="${dir}/${filename}_temiz_(${i})"
+            output="${dir}/${filename}_cleaned_(${i})"
             ((i++))
         done
     fi
@@ -74,7 +74,7 @@ for input in "$@"; do
 done
 
 if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "Metadata Temizle" "✔ ${ok} dosyanın metadata bilgisi temizlendi"
+    notify-send "Clean Metadata" "✔ Metadata removed from ${ok} file(s)"
 else
-    notify-send "Metadata Temizle" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} başarısız/desteklenmeyen, ⏭ ${skip} atlandı"
+    notify-send "Clean Metadata" "Done — ✔ ${ok} succeeded, ✘ ${fail} failed/unsupported, ⏭ ${skip} skipped"
 fi

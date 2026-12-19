@@ -5,14 +5,14 @@
 MENU_WIDTH=800
 MENU_HEIGHT=560
 
-preset=$(zenity --list --title="PDF Sıkıştır" \
-    --text="Sıkıştırma profilini seçin (çift tıkla):" \
-    --column="Profil" --column="Açıklama" --print-column=1 \
+preset=$(zenity --list --title="Compress PDF" \
+    --text="Select compression profile (double-click):" \
+    --column="Profile" --column="Description" --print-column=1 \
     --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
-    "ebook" "Dengeli (150 dpi — Önerilen)" \
-    "screen" "Küçük Boyut (72 dpi — Ekran / E-posta)" \
-    "printer" "Yüksek Kalite (300 dpi — Baskı)" \
-    "prepress" "Maksimum Kalite (300 dpi — Renk korumalı)")
+    "ebook" "Balanced (150 dpi — Recommended)" \
+    "screen" "Small size (72 dpi — Screen / Email)" \
+    "printer" "High quality (300 dpi — Print)" \
+    "prepress" "Maximum quality (300 dpi — Color preserving)")
 [ -z "$preset" ] && exit 0
 
 unique_path() {
@@ -47,7 +47,7 @@ for input in "$@"; do
     filename=$(basename "$input")
     name="${filename%.*}"
     dir=$(dirname "$input")
-    output=$(unique_path "${dir}/${name}_sikistirilmis" "pdf")
+    output=$(unique_path "${dir}/${name}_compressed" "pdf")
 
     gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 \
         -dPDFSETTINGS="/${preset}" \
@@ -57,17 +57,17 @@ for input in "$@"; do
 
     (
         while kill -0 "$gs_pid" 2>/dev/null; do
-            echo "# Sıkıştırılıyor: $filename"
+            echo "# Compressing: $filename"
             sleep 0.5
         done
-    ) | zenity --progress --title="PDF Sıkıştır" \
-        --text="Sıkıştırılıyor: $filename" --pulsate --auto-close --width="$MENU_WIDTH"
+    ) | zenity --progress --title="Compress PDF" \
+        --text="Compressing: $filename" --pulsate --auto-close --width="$MENU_WIDTH"
 
     if [[ $? -ne 0 ]]; then
         kill_tree "$gs_pid"
         wait "$gs_pid" 2>/dev/null
         rm -f "$output"
-        notify-send "PDF Sıkıştır" "İptal edildi."
+        notify-send "Compress PDF" "Canceled."
         exit 0
     fi
 
@@ -84,9 +84,9 @@ for input in "$@"; do
 done
 
 if [[ $ok -eq 1 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "PDF Sıkıştır" "✔ ${last_info}"
+    notify-send "Compress PDF" "✔ ${last_info}"
 elif [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "PDF Sıkıştır" "✔ ${ok} PDF sıkıştırıldı (${preset})"
+    notify-send "Compress PDF" "✔ ${ok} PDF file(s) compressed (${preset})"
 else
-    notify-send "PDF Sıkıştır" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+    notify-send "Compress PDF" "Done — ✔ ${ok} succeeded, ✘ ${fail} failed, ⏭ ${skip} skipped"
 fi

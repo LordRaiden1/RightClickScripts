@@ -5,33 +5,33 @@
 MENU_WIDTH=920
 MENU_HEIGHT=880
 
-size=$(zenity --list --title="Görsel Boyutlandır" \
-    --text="Yeni boyutu seçin (çift tıkla):" \
-    --column="Boyut" --column="Açıklama" --print-column=1 \
+size=$(zenity --list --title="Resize Image" \
+    --text="Select new size (double-click):" \
+    --column="Size" --column="Description" --print-column=1 \
     --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
     "3840x2160" "4K (UHD)" \
     "2560x1440" "2K (QHD)" \
     "1920x1080" "1080p (Full HD)" \
     "1280x720" "720p (HD)" \
     "854x480" "480p (SD)" \
-    "50%" "Yarı boyut (%50)" \
-    "75%" "Küçült (%75)" \
-    "25%" "Küçük (%25)" \
-    "Özel..." "Elle boyut gir")
+    "50%" "Half size (50%)" \
+    "75%" "Scale down (75%)" \
+    "25%" "Small (25%)" \
+    "Custom..." "Enter custom size")
 [ -z "$size" ] && exit 0
 
-if [[ "$size" == "Özel..." ]]; then
+if [[ "$size" == "Custom..." ]]; then
     while true; do
-        size=$(zenity --entry --title="Görsel Boyutlandır" \
+        size=$(zenity --entry --title="Resize Image" \
             --width="$MENU_WIDTH" \
-            --text="Boyut girin (ör: 1600x900, 1600x, x900 veya 40%):")
+            --text="Enter size (e.g., 1600x900, 1600x, x900, or 40%):")
         [ -z "$size" ] && exit 0
         size="${size// /}"
         if [[ "$size" =~ ^([1-9][0-9]*%|[1-9][0-9]*x[1-9][0-9]*[!\<\>\^]?|[1-9][0-9]*x[!\<\>\^]?|x[1-9][0-9]*[!\<\>\^]?)$ ]]; then
             break
         fi
-        zenity --error --title="Görsel Boyutlandır" --width=420 \
-            --text="Geçersiz boyut: ${size}\nÖrnek: 1600x900, 1600x, x900 veya 40%"
+        zenity --error --title="Resize Image" --width=420 \
+            --text="Invalid size: ${size}\nExample: 1600x900, 1600x, x900, or 40%"
     done
 fi
 
@@ -83,7 +83,7 @@ for img in "$@"; do
 done
 
 if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "Görsel Boyutlandır" "✔ ${ok} görsel → ${size}"
+    notify-send "Resize Image" "✔ ${ok} image(s) → ${size}"
 else
-    notify-send "Görsel Boyutlandır" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+    notify-send "Resize Image" "Done — ✔ ${ok} succeeded, ✘ ${fail} failed, ⏭ ${skip} skipped"
 fi

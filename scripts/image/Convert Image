@@ -5,8 +5,8 @@
 MENU_WIDTH=800
 MENU_HEIGHT=760
 
-format=$(zenity --list --title="Görsel Dönüştür" \
-    --text="Hedef formatı seçin (çift tıkla):" \
+format=$(zenity --list --title="Convert Image" \
+    --text="Select target format (double-click):" \
     --column="Format" --print-column=1 \
     --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
     "png" "jpg" "webp" "bmp" "tiff" "pdf" "gif")
@@ -55,7 +55,7 @@ for input in "$@"; do
 done
 
 if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "Görsel Dönüştür" "✔ ${ok} görsel → ${format}"
+    notify-send "Convert Image" "✔ ${ok} image(s) → ${format}"
 else
-    notify-send "Görsel Dönüştür" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+    notify-send "Convert Image" "Done — ✔ ${ok} succeeded, ✘ ${fail} failed, ⏭ ${skip} skipped"
 fi

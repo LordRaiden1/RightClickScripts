@@ -43,7 +43,7 @@ except csv.Error:
 
 wb = openpyxl.Workbook()
 ws = wb.active
-ws.title = "Veri"
+ws.title = "Data"
 
 lines = raw.splitlines()
 reader = csv.reader(lines, dialect) if dialect else csv.reader(lines, delimiter=",")
@@ -91,7 +91,7 @@ for input in "$@"; do
 done
 
 if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "CSV XLSX Dönüştür" "✔ ${ok} dosya XLSX'e dönüştürüldü"
+    notify-send "Convert CSV to XLSX" "✔ ${ok} file(s) converted to XLSX"
 else
-    notify-send "CSV XLSX Dönüştür" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+    notify-send "Convert CSV to XLSX" "Done — ✔ ${ok} succeeded, ✘ ${fail} failed, ⏭ ${skip} skipped"
 fi

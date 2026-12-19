@@ -40,11 +40,11 @@ def file_kind_label(path):
     base = os.path.basename(path)
     if "." in base:
         return base.rsplit(".", 1)[-1].upper()[:8]
-    return "DOSYA"
+    return "FILE"
 
 all_pdfs = all(file_kind_label(p) == "PDF" for p in paths)
-win_title = "PDF Birleştir — Sıralama" if all_pdfs else "PDF Yap — Sıralama"
-btn_label = "PDF Birleştir" if all_pdfs else "PDF Oluştur"
+win_title = "Merge PDFs — Reorder" if all_pdfs else "Create PDF — Reorder"
+btn_label = "Merge PDFs" if all_pdfs else "Create PDF"
 
 class OrderWindow(Gtk.Window):
     def __init__(self):
@@ -60,7 +60,7 @@ class OrderWindow(Gtk.Window):
 
         lbl = Gtk.Label()
         lbl.set_markup(
-            "<b>Dosya sırasını ayarlayın</b> (sürükle-bırak yapabilir veya butonları kullanabilirsiniz):"
+            "<b>Arrange file order</b> (drag and drop or use the buttons):"
         )
         lbl.set_halign(Gtk.Align.START)
         vbox.pack_start(lbl, False, False, 0)
@@ -80,11 +80,11 @@ class OrderWindow(Gtk.Window):
         col_num.set_fixed_width(45)
         self.tree.append_column(col_num)
 
-        col_kind = Gtk.TreeViewColumn("Tür", Gtk.CellRendererText(), text=1)
+        col_kind = Gtk.TreeViewColumn("Type", Gtk.CellRendererText(), text=1)
         col_kind.set_fixed_width(72)
         self.tree.append_column(col_kind)
 
-        col_name = Gtk.TreeViewColumn("Dosya Adı", Gtk.CellRendererText(), text=2)
+        col_name = Gtk.TreeViewColumn("Filename", Gtk.CellRendererText(), text=2)
         col_name.set_expand(True)
         self.tree.append_column(col_name)
 
@@ -94,16 +94,16 @@ class OrderWindow(Gtk.Window):
         hbox.pack_start(scroll, True, True, 0)
 
         ctrl_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        up_btn = Gtk.Button(label="▲ Yukarı")
-        down_btn = Gtk.Button(label="▼ Aşağı")
-        del_btn = Gtk.Button(label="✕ Çıkar")
+        up_btn = Gtk.Button(label="▲ Up")
+        down_btn = Gtk.Button(label="▼ Down")
+        del_btn = Gtk.Button(label="✕ Remove")
         ctrl_box.pack_start(up_btn, False, False, 0)
         ctrl_box.pack_start(down_btn, False, False, 0)
         ctrl_box.pack_start(del_btn, False, False, 12)
         hbox.pack_start(ctrl_box, False, False, 0)
 
         name_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        name_lbl = Gtk.Label(label="Çıktı dosya adı:")
+        name_lbl = Gtk.Label(label="Output filename:")
         self.name_entry = Gtk.Entry()
         self.name_entry.set_text(default_name)
         self.name_entry.set_activates_default(True)
@@ -115,7 +115,7 @@ class OrderWindow(Gtk.Window):
 
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         btn_box.set_halign(Gtk.Align.END)
-        cancel_btn = Gtk.Button(label="İptal")
+        cancel_btn = Gtk.Button(label="Cancel")
         ok_btn = Gtk.Button(label=btn_label)
         ok_btn.get_style_context().add_class("suggested-action")
         ok_btn.set_can_default(True)
@@ -563,7 +563,7 @@ def convert_xlsx(path):
                     shared.append("".join(t.text or "" for t in si.iter() if local_tag(t.tag) == "t"))
         sheets = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
         for idx, sh in enumerate(sheets, start=1):
-            parts.append(f"<h2 class='sheet-title'>Sayfa {idx}</h2>")
+            parts.append(f"<h2 class='sheet-title'>Sheet {idx}</h2>")
             sroot = ET.fromstring(z.read(sh))
             rows_html = []
             for r_idx, row in enumerate(el for el in sroot.iter() if local_tag(el.tag) == "row"):
@@ -592,7 +592,7 @@ def convert_ods(path):
     with zipfile.ZipFile(path) as z:
         root = ET.fromstring(z.read("content.xml"))
         for tbl in (el for el in root.iter() if local_tag(el.tag) == "table"):
-            tname = attr_any(tbl, "name") or "Sayfa"
+            tname = attr_any(tbl, "name") or "Sheet"
             parts.append(f"<h2 class='sheet-title'>{html.escape(tname)}</h2>")
             rows_html = []
             for r_idx, tr in enumerate(c for c in tbl if local_tag(c.tag) == "table-row"):
@@ -630,7 +630,7 @@ def convert_pptx(path):
                         target = posixpath.normpath(posixpath.join("ppt/slides", target))
                         rels[rid] = target
             sroot = ET.fromstring(z.read(slide_name))
-            slide_parts = [f"<h2>Slayt {idx}</h2>"]
+            slide_parts = [f"<h2>Slide {idx}</h2>"]
             for el in sroot.iter():
                 lt = local_tag(el.tag)
                 if lt == "p":
@@ -651,7 +651,7 @@ def convert_odp(path):
         names = set(z.namelist())
         root = ET.fromstring(z.read("content.xml"))
         for idx, page in enumerate((el for el in root.iter() if local_tag(el.tag) == "page"), start=1):
-            slide_parts = [f"<h2>Slayt {idx}</h2>"]
+            slide_parts = [f"<h2>Slide {idx}</h2>"]
             for el in page.iter():
                 lt = local_tag(el.tag)
                 if lt == "p":
@@ -823,19 +823,19 @@ for f in "$@"; do
 done
 
 if [[ ${#files[@]} -eq 0 ]]; then
-    notify-send "PDF Yap" "Desteklenen bir dosya seçilmedi."
+    notify-send "Create PDF" "No supported files selected."
     exit 1
 fi
 
 if [[ ${#files[@]} -eq 1 && "$all_pdfs" == true ]]; then
-    notify-send "PDF Yap" "Seçilen dosya zaten PDF. Birleştirmek için birden fazla dosya seçin."
+    notify-send "Create PDF" "Selected file is already a PDF. Select multiple files to merge."
     exit 0
 fi
 
 out_base=""
 if [[ ${#files[@]} -gt 1 ]]; then
-    default_name="belge"
-    [[ "$all_pdfs" == true ]] && default_name="birlesik"
+    default_name="document"
+    [[ "$all_pdfs" == true ]] && default_name="merged"
 
     dialog_lines=()
     while IFS= read -r line; do
@@ -934,7 +934,7 @@ for f in "${files[@]}"; do
 done
 
 if [[ ${#pdf_parts[@]} -eq 0 ]]; then
-    notify-send "PDF Yap" "✘ Dosyalar işlenemedi."
+    notify-send "Create PDF" "✘ Failed to process files."
     exit 1
 fi
 
@@ -948,16 +948,16 @@ fi
 
 if [[ $ok_merge -eq 1 && -f "$output" ]]; then
     notes=()
-    [[ $fail -gt 0 ]] && notes+=("${fail} hatalı")
-    [[ $skipped -gt 0 ]] && notes+=("${skipped} desteklenmeyen atlandı")
+    [[ $fail -gt 0 ]] && notes+=("${fail} failed")
+    [[ $skipped -gt 0 ]] && notes+=("${skipped} unsupported skipped")
     if [[ ${#notes[@]} -eq 0 ]]; then
-        notify-send "PDF Yap" "✔ ${#pdf_parts[@]} dosya → $(basename "$output")"
+        notify-send "Create PDF" "✔ ${#pdf_parts[@]} file(s) → $(basename "$output")"
     else
         note_str=$(IFS=', '; echo "${notes[*]}")
-        notify-send "PDF Yap" "✔ ${#pdf_parts[@]} dosya → $(basename "$output") (${note_str})"
+        notify-send "Create PDF" "✔ ${#pdf_parts[@]} file(s) → $(basename "$output") (${note_str})"
     fi
 else
     rm -f "$output"
-    notify-send "PDF Yap" "✘ PDF oluşturulamadı."
+    notify-send "Create PDF" "✘ Failed to create PDF."
     exit 1
 fi

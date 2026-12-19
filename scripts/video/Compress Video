@@ -5,35 +5,35 @@
 MENU_WIDTH=800
 MENU_HEIGHT=580
 
-target_mb=$(zenity --list --title="Video Sıkıştır" \
-    --text="Hedef dosya boyutunu seçin (çift tıkla):" \
-    --column="Hedef (MB)" --column="Açıklama" --print-column=1 \
+target_mb=$(zenity --list --title="Compress Video" \
+    --text="Select target file size (double-click):" \
+    --column="Target (MB)" --column="Description" --print-column=1 \
     --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
-    "10" "10 MB — Discord / E-posta" \
+    "10" "10 MB — Discord / Email" \
     "25" "25 MB — Discord / Gmail" \
     "50" "50 MB — WhatsApp / Telegram" \
-    "100" "100 MB — Orta boyut" \
-    "Özel..." "Elle MB değeri gir")
+    "100" "100 MB — Medium size" \
+    "Custom..." "Enter custom MB value")
 [ -z "$target_mb" ] && exit 0
 
-if [[ "$target_mb" == "Özel..." ]]; then
+if [[ "$target_mb" == "Custom..." ]]; then
     while true; do
-        target_mb=$(zenity --entry --title="Video Sıkıştır" \
+        target_mb=$(zenity --entry --title="Compress Video" \
             --width="$MENU_WIDTH" \
-            --text="Hedef boyutu MB olarak girin (ör: 15 veya 12.5):")
+            --text="Enter target size in MB (e.g., 15 or 12.5):")
         [ -z "$target_mb" ] && exit 0
         target_mb="${target_mb// /}"
         target_mb="${target_mb//,/.}"
         if [[ "$target_mb" =~ ^[0-9]+([.][0-9]+)?$ ]] && awk -v v="$target_mb" 'BEGIN {exit !(v > 0)}'; then
             break
         fi
-        zenity --error --title="Video Sıkıştır" --width=420 \
-            --text="Geçersiz boyut değeri: ${target_mb}\nLütfen 0'dan büyük bir sayı girin (ör: 15 veya 12.5)."
+        zenity --error --title="Compress Video" --width=420 \
+            --text="Invalid size value: ${target_mb}\nPlease enter a number greater than 0 (e.g., 15 or 12.5)."
     done
 fi
 
 if ! [[ "$target_mb" =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk -v v="$target_mb" 'BEGIN {exit !(v > 0)}'; then
-    notify-send "Video Sıkıştır" "Geçersiz boyut değeri: $target_mb"
+    notify-send "Compress Video" "Invalid size value: $target_mb"
     exit 1
 fi
 
@@ -75,7 +75,7 @@ for input in "$@"; do
     filename=$(basename "$input")
     name="${filename%.*}"
     dir=$(dirname "$input")
-    output=$(unique_path "${dir}/${name}_sikistirilmis" "mp4")
+    output=$(unique_path "${dir}/${name}_compressed" "mp4")
 
     total_kbps=$(awk "BEGIN {printf \"%d\", ($target_mb * 8192 * 0.92) / $dur}")
     if [[ $total_kbps -gt 1000 ]]; then
@@ -107,18 +107,18 @@ for input in "$@"; do
 
     (
         while kill -0 "$worker_pid" 2>/dev/null; do
-            echo "# Sıkıştırılıyor (hedef ${target_mb} MB): $filename"
+            echo "# Compressing (target ${target_mb} MB): $filename"
             sleep 0.5
         done
-    ) | zenity --progress --title="Video Sıkıştır" \
-        --text="Sıkıştırılıyor (hedef ${target_mb} MB): $filename" \
+    ) | zenity --progress --title="Compress Video" \
+        --text="Compressing (target ${target_mb} MB): $filename" \
         --pulsate --auto-close --width="$MENU_WIDTH"
 
     if [[ $? -ne 0 ]]; then
         kill_tree "$worker_pid"
         wait "$worker_pid" 2>/dev/null
         rm -rf "$pass_dir" "$output"
-        notify-send "Video Sıkıştır" "İptal edildi."
+        notify-send "Compress Video" "Canceled."
         exit 0
     fi
 
@@ -137,9 +137,9 @@ for input in "$@"; do
 done
 
 if [[ $ok -eq 1 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "Video Sıkıştır" "✔ ${last_info}"
+    notify-send "Compress Video" "✔ ${last_info}"
 elif [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "Video Sıkıştır" "✔ ${ok} video sıkıştırıldı (hedef: ${target_mb} MB)"
+    notify-send "Compress Video" "✔ ${ok} video(s) compressed (target: ${target_mb} MB)"
 else
-    notify-send "Video Sıkıştır" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+    notify-send "Compress Video" "Done — ✔ ${ok} succeeded, ✘ ${fail} failed, ⏭ ${skip} skipped"
 fi

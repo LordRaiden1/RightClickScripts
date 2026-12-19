@@ -39,7 +39,7 @@ for video in "$@"; do
 done
 
 if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "Videoyu Sessize Al" "✔ ${ok} video sessizleştirildi"
+    notify-send "Mute Video" "✔ ${ok} video(s) muted"
 else
-    notify-send "Videoyu Sessize Al" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+    notify-send "Mute Video" "Done — ✔ ${ok} succeeded, ✘ ${fail} failed, ⏭ ${skip} skipped"
 fi

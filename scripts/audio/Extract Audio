@@ -5,8 +5,8 @@
 MENU_WIDTH=800
 MENU_HEIGHT=640
 
-format=$(zenity --list --title="Ses Çıkar" \
-    --text="Ses formatını seçin (çift tıkla):" \
+format=$(zenity --list --title="Extract Audio" \
+    --text="Select audio format (double-click):" \
     --column="Format" --print-column=1 \
     --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
     "opus" "mp3" "m4a" "wav")
@@ -57,17 +57,17 @@ for input in "$@"; do
 
     (
         while kill -0 "$ff_pid" 2>/dev/null; do
-            echo "# Ses çıkarılıyor: $filename"
+            echo "# Extracting audio: $filename"
             sleep 0.5
         done
-    ) | zenity --progress --title="Ses Çıkar" \
-        --text="Ses çıkarılıyor: $filename" --pulsate --auto-close --width="$MENU_WIDTH"
+    ) | zenity --progress --title="Extract Audio" \
+        --text="Extracting audio: $filename" --pulsate --auto-close --width="$MENU_WIDTH"
 
     if [[ $? -ne 0 ]]; then
         kill_tree "$ff_pid"
         wait "$ff_pid" 2>/dev/null
         rm -f "$output"
-        notify-send "Ses Çıkar" "İptal edildi."
+        notify-send "Extract Audio" "Canceled."
         exit 0
     fi
 
@@ -81,7 +81,7 @@ for input in "$@"; do
 done
 
 if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "Ses Çıkar" "✔ ${ok} ses dosyası → ${format}"
+    notify-send "Extract Audio" "✔ ${ok} audio file(s) → ${format}"
 else
-    notify-send "Ses Çıkar" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+    notify-send "Extract Audio" "Done — ✔ ${ok} succeeded, ✘ ${fail} failed, ⏭ ${skip} skipped"
 fi

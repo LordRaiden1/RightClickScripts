@@ -59,7 +59,7 @@ def hms_to_sec(text):
 
 class CutWindow(Gtk.Window):
     def __init__(self):
-        super().__init__(title="Videoyu Kes")
+        super().__init__(title="Trim Video")
         self.set_default_size(win_w, win_h)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_border_width(18)
@@ -71,13 +71,13 @@ class CutWindow(Gtk.Window):
 
         title_lbl = Gtk.Label()
         title_lbl.set_markup(
-            f"<b>{GLib.markup_escape_text(filename)}</b>  —  Toplam süre: <b>{sec_to_hms(duration)}</b>"
+            f"<b>{GLib.markup_escape_text(filename)}</b>  —  Total duration: <b>{sec_to_hms(duration)}</b>"
         )
         title_lbl.set_halign(Gtk.Align.START)
         vbox.pack_start(title_lbl, False, False, 0)
 
-        # Baslangic
-        start_lbl = Gtk.Label(label="Başlangıç Zamanı:")
+        # Start time
+        start_lbl = Gtk.Label(label="Start Time:")
         start_lbl.set_halign(Gtk.Align.START)
         vbox.pack_start(start_lbl, False, False, 0)
 
@@ -92,8 +92,8 @@ class CutWindow(Gtk.Window):
         start_box.pack_start(self.start_entry, False, False, 0)
         vbox.pack_start(start_box, False, False, 0)
 
-        # Bitis
-        end_lbl = Gtk.Label(label="Bitiş Zamanı:")
+        # End time
+        end_lbl = Gtk.Label(label="End Time:")
         end_lbl.set_halign(Gtk.Align.START)
         vbox.pack_start(end_lbl, False, False, 0)
 
@@ -108,23 +108,23 @@ class CutWindow(Gtk.Window):
         end_box.pack_start(self.end_entry, False, False, 0)
         vbox.pack_start(end_box, False, False, 0)
 
-        # Secilen sure
+        # Selected duration
         self.info_lbl = Gtk.Label()
         self.info_lbl.set_halign(Gtk.Align.START)
         vbox.pack_start(self.info_lbl, False, False, 4)
 
-        # Hizli kesim secenegi
+        # Fast trim option
         self.fast_check = Gtk.CheckButton(
-            label="Hızlı kesim (yeniden kodlamadan — anında ve kayıpsız)"
+            label="Fast trim (stream copy — instant and lossless)"
         )
         self.fast_check.set_active(True)
         vbox.pack_start(self.fast_check, False, False, 4)
 
-        # Butonlar
+        # Buttons
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         btn_box.set_halign(Gtk.Align.END)
-        cancel_btn = Gtk.Button(label="İptal")
-        ok_btn = Gtk.Button(label="Kes ve Kaydet")
+        cancel_btn = Gtk.Button(label="Cancel")
+        ok_btn = Gtk.Button(label="Trim and Save")
         ok_btn.get_style_context().add_class("suggested-action")
         btn_box.pack_start(cancel_btn, False, False, 0)
         btn_box.pack_start(ok_btn, False, False, 0)
@@ -144,7 +144,7 @@ class CutWindow(Gtk.Window):
         s = int(round(self.start_scale.get_value()))
         e = int(round(self.end_scale.get_value()))
         diff = max(0, e - s)
-        self.info_lbl.set_markup(f"Seçilen aralık süresi: <b>{sec_to_hms(diff)}</b>")
+        self.info_lbl.set_markup(f"Selected duration: <b>{sec_to_hms(diff)}</b>")
 
     def on_start_scale(self, widget):
         if self._updating:
@@ -201,10 +201,10 @@ class CutWindow(Gtk.Window):
                 flags=0,
                 message_type=Gtk.MessageType.ERROR,
                 buttons=Gtk.ButtonsType.OK,
-                text="Geçersiz zaman aralığı",
+                text="Invalid time range",
             )
             dlg.format_secondary_text(
-                f"Lütfen 00:00:00 ile {sec_to_hms(duration)} arasında, başlangıcı bitişten küçük bir aralık girin."
+                f"Please enter a range between 00:00:00 and {sec_to_hms(duration)} where start is less than end."
             )
             dlg.run()
             dlg.destroy()
@@ -225,7 +225,7 @@ for input in "$@"; do
     [[ -f "$input" ]] || continue
     mimetype=$(file -b --mime-type "$input")
     if [[ "$mimetype" != video/* ]]; then
-        notify-send "Videoyu Kes" "Geçersiz video dosyası: $(basename "$input")"
+        notify-send "Trim Video" "Invalid video file: $(basename "$input")"
         continue
     fi
 
@@ -235,15 +235,15 @@ for input in "$@"; do
         name="${filename%.*}"
         ext="${filename##*.}"
         ext_lower=$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')
-        output=$(unique_path "${dir}/${name}_kesit" "$ext")
+        output=$(unique_path "${dir}/${name}_trimmed" "$ext")
     else
         ext_lower="mp4"
-        output=$(unique_path "${dir}/${filename}_kesit" "mp4")
+        output=$(unique_path "${dir}/${filename}_trimmed" "mp4")
     fi
 
     dur=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$input" 2>/dev/null)
     if [[ -z "$dur" ]]; then
-        notify-send "Videoyu Kes" "✘ Video süresi okunamadı: $filename"
+        notify-send "Trim Video" "✘ Could not read video duration: $filename"
         continue
     fi
 
@@ -267,26 +267,26 @@ for input in "$@"; do
 
     (
         while kill -0 "$ff_pid" 2>/dev/null; do
-            echo "# Kesiliyor: $filename ($start_time → $end_time)"
+            echo "# Trimming: $filename ($start_time → $end_time)"
             sleep 0.5
         done
-    ) | zenity --progress --title="Videoyu Kes" \
-        --text="Kesiliyor: $filename ($start_time → $end_time)" \
+    ) | zenity --progress --title="Trim Video" \
+        --text="Trimming: $filename ($start_time → $end_time)" \
         --pulsate --auto-close --width="$MENU_WIDTH"
 
     if [[ $? -ne 0 ]]; then
         kill_tree "$ff_pid"
         wait "$ff_pid" 2>/dev/null
         rm -f "$output"
-        notify-send "Videoyu Kes" "İptal edildi."
+        notify-send "Trim Video" "Canceled."
         exit 0
     fi
 
     wait "$ff_pid"
     if [[ $? -eq 0 ]]; then
-        notify-send "Videoyu Kes" "✔ Kesit kaydedildi: $(basename "$output")"
+        notify-send "Trim Video" "✔ Saved trimmed clip: $(basename "$output")"
     else
         rm -f "$output"
-        notify-send "Videoyu Kes" "✘ Video kesilemedi: $filename"
+        notify-send "Trim Video" "✘ Failed to trim video: $filename"
     fi
 done

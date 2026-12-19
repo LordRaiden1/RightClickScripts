@@ -5,16 +5,16 @@
 MENU_WIDTH=800
 MENU_HEIGHT=640
 
-format=$(zenity --list --title="Ses Dönüştür" \
-    --text="Hedef ses formatını seçin (çift tıkla):" \
-    --column="Format" --column="Açıklama" --print-column=1 \
+format=$(zenity --list --title="Convert Audio" \
+    --text="Select target audio format (double-click):" \
+    --column="Format" --column="Description" --print-column=1 \
     --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
-    "mp3" "MP3 — En yüksek VBR kalite (~245 kbps)" \
-    "flac" "FLAC — Kayıpsız sıkıştırma" \
-    "opus" "Opus — Yüksek kalite (192 kbps VBR)" \
-    "m4a" "M4A (AAC) — Yüksek kalite (256 kbps)" \
-    "ogg" "OGG (Vorbis) — Yüksek kalite (q8)" \
-    "wav" "WAV — Kayıpsız sıkıştırılmamış (PCM)")
+    "mp3" "MP3 — Highest VBR quality (~245 kbps)" \
+    "flac" "FLAC — Lossless compression" \
+    "opus" "Opus — High quality (192 kbps VBR)" \
+    "m4a" "M4A (AAC) — High quality (256 kbps)" \
+    "ogg" "OGG (Vorbis) — High quality (q8)" \
+    "wav" "WAV — Lossless uncompressed (PCM)")
 [ -z "$format" ] && exit 0
 
 unique_path() {
@@ -64,17 +64,17 @@ for input in "$@"; do
 
     (
         while kill -0 "$ff_pid" 2>/dev/null; do
-            echo "# Dönüştürülüyor: $filename"
+            echo "# Converting: $filename"
             sleep 0.5
         done
-    ) | zenity --progress --title="Ses Dönüştür" \
-        --text="Dönüştürülüyor: $filename" --pulsate --auto-close --width="$MENU_WIDTH"
+    ) | zenity --progress --title="Convert Audio" \
+        --text="Converting: $filename" --pulsate --auto-close --width="$MENU_WIDTH"
 
     if [[ $? -ne 0 ]]; then
         kill_tree "$ff_pid"
         wait "$ff_pid" 2>/dev/null
         rm -f "$output"
-        notify-send "Ses Dönüştür" "İptal edildi."
+        notify-send "Convert Audio" "Canceled."
         exit 0
     fi
 
@@ -88,7 +88,7 @@ for input in "$@"; do
 done
 
 if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
-    notify-send "Ses Dönüştür" "✔ ${ok} ses dosyası → ${format}"
+    notify-send "Convert Audio" "✔ ${ok} audio file(s) → ${format}"
 else
-    notify-send "Ses Dönüştür" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+    notify-send "Convert Audio" "Done — ✔ ${ok} succeeded, ✘ ${fail} failed, ⏭ ${skip} skipped"
 fi

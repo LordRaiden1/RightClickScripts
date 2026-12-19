@@ -5,14 +5,14 @@
 MENU_WIDTH=880
 MENU_HEIGHT=640
 
-quality=$(zenity --list --title="Görsel Optimize Et" \
-    --text="Kalite seviyesini seçin (çift tıkla — PNG kayıpsız sıkıştırılır):" \
-    --column="Kalite" --column="Açıklama" --print-column=1 \
+quality=$(zenity --list --title="Optimize Image" \
+    --text="Select quality level (double-click — PNG uses lossless compression):" \
+    --column="Quality" --column="Description" --print-column=1 \
     --width="$MENU_WIDTH" --height="$MENU_HEIGHT" \
-    "85" "Dengeli (Önerilen)" \
-    "75" "İyi sıkıştırma" \
-    "60" "Küçük boyut" \
-    "92" "Yüksek kalite")
+    "85" "Balanced (Recommended)" \
+    "75" "Good compression" \
+    "60" "Small size" \
+    "92" "High quality")
 [ -z "$quality" ] && exit 0
 
 if command -v magick &>/dev/null; then
@@ -71,12 +71,12 @@ done
 
 if [[ $ok -gt 0 && $fail -eq 0 && $skip -eq 0 ]]; then
     if [[ $png_ok -eq $ok ]]; then
-        notify-send "Görsel Optimize Et" "✔ ${ok} PNG görsel kayıpsız optimize edildi"
+        notify-send "Optimize Image" "✔ ${ok} PNG image(s) losslessly optimized"
     elif [[ $png_ok -gt 0 ]]; then
-        notify-send "Görsel Optimize Et" "✔ ${ok} görsel optimize edildi (kalite: ${quality}, ${png_ok} PNG kayıpsız)"
+        notify-send "Optimize Image" "✔ ${ok} image(s) optimized (quality: ${quality}, ${png_ok} PNG lossless)"
     else
-        notify-send "Görsel Optimize Et" "✔ ${ok} görsel optimize edildi (kalite: ${quality})"
+        notify-send "Optimize Image" "✔ ${ok} image(s) optimized (quality: ${quality})"
     fi
 else
-    notify-send "Görsel Optimize Et" "Tamamlandı — ✔ ${ok} başarılı, ✘ ${fail} hatalı, ⏭ ${skip} atlandı"
+    notify-send "Optimize Image" "Done — ✔ ${ok} succeeded, ✘ ${fail} failed, ⏭ ${skip} skipped"
 fi
